@@ -12,6 +12,8 @@ on:
       - 'tests/integration/officeRecipientImmediateIntakeCandidate.sql'
       - 'supabase/migrations/20261130031001_office_original_report_super_admin.sql'
       - 'tests/integration/officeOriginalReportSuperAdmin.sql'
+      - 'supabase/migrations/20261130050001_office_active_taxpayer_report_super_admin.sql'
+      - 'tests/integration/officeActiveTaxpayerReportSuperAdmin.sql'
       - 'supabase/functions/payment-sync-bridge/index.ts'
       - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeCorrectionV2Sync.sql'
@@ -28,6 +30,8 @@ on:
       - 'tests/integration/officeRecipientImmediateIntakeCandidate.sql'
       - 'supabase/migrations/20261130031001_office_original_report_super_admin.sql'
       - 'tests/integration/officeOriginalReportSuperAdmin.sql'
+      - 'supabase/migrations/20261130050001_office_active_taxpayer_report_super_admin.sql'
+      - 'tests/integration/officeActiveTaxpayerReportSuperAdmin.sql'
       - 'supabase/functions/payment-sync-bridge/index.ts'
       - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeCorrectionV2Sync.sql'
@@ -100,3 +104,5 @@ jobs:
           psql -X -v ON_ERROR_STOP=1 -c 'alter table auth.users add column email_confirmed_at timestamptz, add column deleted_at timestamptz, add column is_anonymous boolean not null default false, add column banned_until timestamptz'
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261130031001_office_original_report_super_admin.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeOriginalReportSuperAdmin.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261130050001_office_active_taxpayer_report_super_admin.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeActiveTaxpayerReportSuperAdmin.sql
