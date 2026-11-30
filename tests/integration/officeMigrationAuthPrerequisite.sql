@@ -3,7 +3,11 @@
 CREATE SCHEMA IF NOT EXISTS auth;
 CREATE TABLE IF NOT EXISTS auth.users(
   id uuid PRIMARY KEY,
-  email text UNIQUE
+  email text UNIQUE,
+  email_confirmed_at timestamptz,
+  deleted_at timestamptz,
+  is_anonymous boolean NOT NULL DEFAULT false,
+  banned_until timestamptz
 );
 
 -- Local PostgreSQL 17 CI has no Supabase Auth extension installed.
