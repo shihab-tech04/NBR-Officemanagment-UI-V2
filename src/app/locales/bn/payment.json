@@ -35,11 +35,13 @@
   "officeCorrectionRole": "আপনার অফিস পর্যালোচনা ভূমিকা",
   "officeCorrectionItems": "টি অনুসন্ধান",
   "officeCorrectionRoleNames": {
+    "SUPER_ADMIN": "সুপার অ্যাডমিন",
     "MAKER": "মেকার",
     "REVIEWER": "রিভিউয়ার",
     "APPROVER": "অনুমোদনকারী"
   },
   "officeCorrectionState": {
+    "APPROVED": "অনুমোদিত",
     "PENDING_OFFICER": "মেকারের অপেক্ষায়",
     "MAKER_ACKNOWLEDGED": "মেকার গ্রহণ করেছেন",
     "REVIEWER_VERIFIED": "রিভিউয়ার যাচাই করেছেন",
@@ -47,6 +49,7 @@
     "REJECTED": "প্রত্যাখ্যাত"
   },
   "officeCorrectionAction": {
+    "APPROVE": "অনুমোদন করুন",
     "MAKER_ACKNOWLEDGE": "অনুসন্ধান গ্রহণ করুন",
     "REVIEWER_VERIFY": "অনুসন্ধান যাচাই করুন",
     "APPROVER_CLOSE": "পর্যালোচনা বন্ধ করুন",

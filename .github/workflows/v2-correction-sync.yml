@@ -10,6 +10,8 @@ on:
       - 'tests/integration/officeRecipientReportCandidate.sql'
       - 'supabase/migrations/20261125205132_office_recipient_immediate_dual_source.sql'
       - 'tests/integration/officeRecipientImmediateIntakeCandidate.sql'
+      - 'supabase/migrations/20261130031001_office_original_report_super_admin.sql'
+      - 'tests/integration/officeOriginalReportSuperAdmin.sql'
       - 'supabase/functions/payment-sync-bridge/index.ts'
       - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeCorrectionV2Sync.sql'
@@ -24,6 +26,8 @@ on:
       - 'tests/integration/officeRecipientReportCandidate.sql'
       - 'supabase/migrations/20261125205132_office_recipient_immediate_dual_source.sql'
       - 'tests/integration/officeRecipientImmediateIntakeCandidate.sql'
+      - 'supabase/migrations/20261130031001_office_original_report_super_admin.sql'
+      - 'tests/integration/officeOriginalReportSuperAdmin.sql'
       - 'supabase/functions/payment-sync-bridge/index.ts'
       - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeCorrectionV2Sync.sql'
@@ -91,3 +95,8 @@ jobs:
           cmp /tmp/office-v7-before-acl.txt /tmp/office-v7-after-acl.txt
           psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261125205132_office_recipient_immediate_dual_source.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeRecipientImmediateIntakeCandidate.sql
+      - name: Exercise original-only direct Super Admin queue and decision on disposable SQL
+        run: |
+          psql -X -v ON_ERROR_STOP=1 -c 'alter table auth.users add column email_confirmed_at timestamptz, add column deleted_at timestamptz, add column is_anonymous boolean not null default false, add column banned_until timestamptz'
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261130031001_office_original_report_super_admin.sql
+          psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeOriginalReportSuperAdmin.sql
