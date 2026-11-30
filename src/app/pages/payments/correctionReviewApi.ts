@@ -1,6 +1,8 @@
 import { getAuditSqlClient, isSharedAuditMode } from "../audit/auditSharedSql";
+import {getOfficeCmsAuthClient,isVerifiedOfficeCmsPublisher} from "../../services/officeCmsBridge";
 
 export type CorrectionReviewAction =
+  | "APPROVE"
   | "MAKER_ACKNOWLEDGE"
   | "REVIEWER_VERIFY"
   | "APPROVER_CLOSE"
@@ -9,7 +11,7 @@ export type CorrectionReviewAction =
 export type OfficeCorrectionDecisionEvent = {
   messageId: string;
   action: CorrectionReviewAction;
-  role: "MAKER" | "REVIEWER" | "APPROVER";
+  role: "MAKER" | "REVIEWER" | "APPROVER" | "SUPER_ADMIN";
   occurredAt: string;
   deliveryState: "ACKNOWLEDGED";
   /** Present for newer authorized Office SQL audit projections; older rows remain readable. */
@@ -49,12 +51,12 @@ export type OfficeCorrectionInquiry = {
 
 export type OfficeCorrectionQueue = {
   enabled: boolean;
-  role: "MAKER" | "REVIEWER" | "APPROVER" | null;
+  role: "MAKER" | "REVIEWER" | "APPROVER" | "SUPER_ADMIN" | null;
   items: OfficeCorrectionInquiry[];
 };
 
 const validActions = new Set<CorrectionReviewAction>([
-  "MAKER_ACKNOWLEDGE", "REVIEWER_VERIFY", "APPROVER_CLOSE", "REJECT",
+  "MAKER_ACKNOWLEDGE", "REVIEWER_VERIFY", "APPROVER_CLOSE", "REJECT", "APPROVE",
 ]);
 
 type CorrectionQueueCursor = { receivedAt: string; requestId: string };
@@ -68,7 +70,7 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
   if (!value || typeof value !== "object") throw new Error("Invalid correction review response");
   const response = value as Record<string, unknown>;
   if (!Array.isArray(response.items) ||
-      !["MAKER", "REVIEWER", "APPROVER"].includes(String(response.role)) ||
+      !["MAKER", "REVIEWER", "APPROVER", "SUPER_ADMIN"].includes(String(response.role)) ||
       !Object.prototype.hasOwnProperty.call(response, "nextCursor")) {
     throw new Error("Invalid correction review queue page");
   }
@@ -143,7 +145,7 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
       if (typeof decision.messageId !== "string" ||
           !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(decision.messageId) ||
           typeof decision.action !== "string" || !validActions.has(decision.action as CorrectionReviewAction) ||
-          !["MAKER", "REVIEWER", "APPROVER"].includes(String(decision.role)) ||
+          !["MAKER", "REVIEWER", "APPROVER", "SUPER_ADMIN"].includes(String(decision.role)) ||
           typeof decision.occurredAt !== "string" || !Number.isFinite(Date.parse(decision.occurredAt)) ||
           decision.deliveryState !== "ACKNOWLEDGED") {
         throw new Error("Invalid or unacknowledged correction decision event");
@@ -212,8 +214,9 @@ async function authenticatedClient() {
 }
 
 export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQueue> {
-  if (!isSharedAuditMode()) return { enabled: false, role: null, items: [] };
-  const db = await authenticatedClient();
+  const direct=!isSharedAuditMode();
+  if(direct && !await isVerifiedOfficeCmsPublisher()) return { enabled: false, role: null, items: [] };
+  const db = direct?getOfficeCmsAuthClient():await authenticatedClient();
   const pageSize = 200;
   const maxPages = 2000;
   const seenCursors = new Set<string>();
@@ -222,13 +225,15 @@ export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQ
   let cursor: CorrectionQueueCursor | null = null;
   let role: OfficeCorrectionQueue["role"] = null;
   for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
-    const { data, error } = await db.rpc("payment_v1_correction_queue_page", {
+    const { data, error } = await db.rpc(direct?"payment_v1_original_report_queue_page":"payment_v1_correction_queue_page", {
       p_limit: pageSize,
       p_after_received_at: cursor?.receivedAt ?? null,
       p_after_request_id: cursor?.requestId ?? null,
     });
     if (error) throw new Error(`Office correction queue failed: ${error.message}`);
     const page = asCorrectionQueuePage(data);
+    if(direct && (page.role!=="SUPER_ADMIN" || page.items.some(item=>item.caseKind!=="UNSOLICITED_PAYMENT_REPORT"||item.availableActions.some(a=>a!=="APPROVE"&&a!=="REJECT")))) throw Error("Unexpected original report authority");
+    if(!direct && page.role==="SUPER_ADMIN") throw Error("Unexpected shared correction role");
     if (role !== null && role !== page.role) {
       throw new Error("Office correction role changed during history pagination; retry");
     }
@@ -257,9 +262,11 @@ export async function submitOfficeCorrectionDecision(
   reason: string,
   idempotencyKey: string,
 ): Promise<{ messageId: string; queued: boolean; replayed: boolean }> {
-  if (!isSharedAuditMode()) throw new Error("Shared Office correction review is not enabled");
-  const db = await authenticatedClient();
-  const { data, error } = await db.rpc("payment_v1_correction_officer_action", {
+  const direct=!isSharedAuditMode();
+  if(direct && (!await isVerifiedOfficeCmsPublisher() || !["APPROVE","REJECT"].includes(action))) throw Error("Verified Super Admin report decision required");
+  if(!direct && action==="APPROVE") throw Error("Direct report decision requires verified Super Admin session");
+  const db=direct?getOfficeCmsAuthClient():await authenticatedClient();
+  const { data, error } = await db.rpc(direct?"payment_v1_original_report_action":"payment_v1_correction_officer_action", {
     p_request_id: requestId,
     p_action: action,
     p_reason: reason,
