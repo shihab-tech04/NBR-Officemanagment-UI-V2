@@ -666,3 +666,31 @@ for(const config of [{width:320,language:'bn'},{width:375,language:'en'},{width:
    expect(page.context().pages()).toHaveLength(1);
  });
 }
+
+test('reference Overview uses the source feed, scopes global filters and opens existing payment details',async({page})=>{
+  await page.setViewportSize({width:1440,height:900});
+  await page.goto('/payments/overview');
+  const root=page.getByTestId('office-reference-overview');
+  await expect(root).toBeVisible();
+  await expect(root.locator('.office-ref-kpi')).toHaveCount(5);
+  await expect(root.locator('.office-ref-top .office-ref-card')).toHaveCount(2);
+  await expect(root.locator('.office-ref-three .office-ref-card')).toHaveCount(3);
+  await expect(root.locator('.office-ref-profile section')).toHaveCount(3);
+  const analytics=root.locator('.office-ref-report');
+  await expect(analytics.locator('.office-ref-toolbar')).toContainText('5 transactions');
+  await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(5);
+  await analytics.getByRole('button',{name:'Weekly',exact:true}).click();
+  await expect(analytics.getByRole('button',{name:'Weekly',exact:true})).toHaveAttribute('aria-pressed','true');
+  await analytics.getByRole('button',{name:'Filter',exact:true}).click();
+  const form=analytics.locator('#office-ref-filters');
+  await expect(form).toBeVisible();
+  await form.getByLabel('From date',{exact:true}).fill('2026-10-01');
+  await form.getByLabel('To date',{exact:true}).fill('2026-10-31');
+  await form.getByRole('button',{name:'Apply filters',exact:true}).click();
+  await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(3);
+  await expect(analytics.locator('.office-ref-toolbar')).toContainText('3 transactions');
+  await analytics.getByRole('button',{name:'Clear all',exact:true}).click();
+  await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(5);
+  await root.locator('.office-ref-activity .card-table tbody tr').first().getByRole('button',{name:'View Details'}).click();
+  await expect(page.getByText(submittedPayments[0].id).last()).toBeVisible();
+});

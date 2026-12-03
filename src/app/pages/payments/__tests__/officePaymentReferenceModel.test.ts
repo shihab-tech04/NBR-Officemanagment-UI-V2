@@ -17,7 +17,8 @@ describe('reference overview uses reconciled source data',()=>{
    expect(legacy[0].allocation).toBe(false);expect(legacy[0].head).toBe(NOT_RECORDED);expect(sumOverview(legacy)).toBe(3000);
  });
  it('does not guess access, distinguishes combined rows, masks TIN and groups distinct parent IDs',()=>{
-   const lines=overviewLines([p]);expect(overviewProfile(lines,lines)).toEqual([[{key:'Own tax',count:1}],[{key:NOT_RECORDED,count:1}],[{key:'Combined payment',count:1}]]);
+   const lines=overviewLines([p]);expect(overviewProfile(lines,lines)).toEqual([[{key:'Own tax',count:1},{key:'Facilitated tax',count:0},{key:'Mixed',count:0}],[{key:'Signed-in',count:0},{key:'Walk-in',count:0},{key:NOT_RECORDED,count:1}],[{key:'Single payment',count:0},{key:'Combined payment',count:0},{key:NOT_RECORDED,count:1}]]);
+   const travel={...p,service:'TRAVEL_TAX'};const travelLines=overviewLines([travel]);expect(overviewProfile(travelLines,travelLines)[2]).toEqual([{key:'Single payment',count:1},{key:'Combined payment',count:0}]);
    expect(groupOverview(lines,()=>p.service)).toEqual([{key:p.service,count:1,amountMinor:3000}]);
    expect(maskOverviewTin('123456789012')).toBe('123******012');
  });

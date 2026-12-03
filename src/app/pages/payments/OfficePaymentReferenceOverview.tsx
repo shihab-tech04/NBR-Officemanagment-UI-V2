@@ -1,5 +1,5 @@
 import {useEffect,useMemo,useState} from 'react';
-import {Wallet,CreditCard,Users,FileCheck,FilePenLine,Filter,Download,Printer,ChevronRight} from 'lucide-react';
+import {Wallet,CreditCard,Users,FileCheck,FilePenLine,Filter,Download,Printer} from 'lucide-react';
 import type {StoryPayment} from './story1OfficeApi';
 import {listOfficeCorrectionInquiries,type OfficeCorrectionInquiry} from './correctionReviewApi';
 import {partitionOfficeCorrectionCases} from './officeCorrectionCaseCategories';
@@ -83,11 +83,11 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     return {key:p.id+':'+l.index,parent_id:p.id,sort_date:Date.parse(p.createdAt),sort_amount:l.amountMinor,
       payment_head:[l.head===NOT_RECORDED?service(recordedService(p)):named(l.head),!l.allocation?t('Parent record','মূল রেকর্ড'):'',reference].filter(Boolean).join(' · '),
       date:[Number.isFinite(Date.parse(p.createdAt))?formatDate(p.createdAt):unknown,l.year?('AY '+l.year):unknown].join(' · '),
-      payer_name:safeOverviewName(d?.payerName)||unknown,
+      payer_name:safeOverviewName(d?.payerName)||(/^user(?:[1-9]|[12][0-9]|30)$/.test(d?.payerId??'')?d!.payerId!:unknown),
       taxpayer_name:[recipient,l.tin&&!recipient.includes(maskOverviewTin(l.tin))?'TIN '+maskOverviewTin(l.tin):''].filter(Boolean).join(' · '),
       status:base.financial_receipt_status,amount:amount(l.amountMinor)};
   });
-  const select=(key:keyof OverviewFilters,label:string,options:string[],format:(v:string)=>string=(v)=>v)=><label className="office-ref-field"><span>{label}</span><select value={draft[key]} onChange={e=>setDraft(prev=>({...prev,[key]:e.target.value,...(key==='zone'?{circle:''}:{})}))}><option value="">{t('All','সব')}</option>{options.map(v=><option key={v} value={v}>{format(v)}</option>)}</select></label>;
+  const select=(key:keyof OverviewFilters,label:string,options:string[],format:(v:string)=>string=(v)=>v)=><label className="office-ref-field"><span>{label}</span><select value={draft[key]} onChange={e=>setDraft(prev=>({...prev,[key]:e.target.value,...(key==='zone'?{circle:''}:key==='service'?{head:''}:{})}))}><option value="">{t('All','সব')}</option>{options.map(v=><option key={v} value={v}>{format(v)}</option>)}</select></label>;
   const selectYear=(value:string)=>{const next={...filters,year:value};setFilters(next);setDraft(next);onSelectYear(value||'all');};
   const changeFilter=()=>{if(!filterOpen)setDraft(filters);setFilterOpen(v=>!v);};
   const clear=()=>{setDraft({...emptyOverviewFilters});setFilters({...emptyOverviewFilters});onSelectYear('all');setFilterOpen(false);};
@@ -95,7 +95,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     const reportColumns:ColDef[]=[{type:'col',col:{key:'dimension',label:t('Dimension','বিভাগ')}},{type:'col',col:{key:'name',label:t('Category','শ্রেণি')}},{type:'col',col:{key:'count',label:t('Transactions','লেনদেন')}},{type:'col',col:{key:'amount',label:t('Recorded amount (৳)','নথিভুক্ত পরিমাণ (৳)')}}];
     const records:TableRow[]=[];
     for(const [dimension,groups] of [[t('Tax service','কর সেবা'),serviceGroups],[t('Payment head','পেমেন্ট হেড'),heads],[t('Assessment year','করবর্ষ'),years],[t('Payment method','পেমেন্ট পদ্ধতি'),methods]] as [string,OverviewGroup[]][]){
-      for(const g of groups)records.push({dimension,name:named(g.key),count:g.count,amount:g.amountMinor===null?'—':(g.amountMinor/100).toFixed(2)});
+      for(const g of groups)records.push({dimension,name:dimension===t('Tax service','কর সেবা')?service(g.key):named(g.key),count:g.count,amount:g.amountMinor===null?'—':(g.amountMinor/100).toFixed(2)});
     }
     downloadPaymentTableCsv('payment-analytics',reportColumns,records);
   };
@@ -104,7 +104,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
   const filteredLabel=t('Filters apply to the authorized recorded payment feed. Amounts use reconciled allocation shares; missing evidence is not estimated.','ফিল্টার অনুমোদিত নথিভুক্ত পেমেন্ট উৎসে প্রযোজ্য। সমন্বিত বরাদ্দের পরিমাণ ব্যবহৃত হয়; অনুপস্থিত তথ্য অনুমান করা হয় না।');
   return <div className="office-ref-overview" data-testid="office-reference-overview">
     <div id="kpi-section-panel" hidden={!showSummary} className="office-ref-kpis">
-      {kpis.map(({label,value,Icon,tone,action})=><div className="office-ref-kpi" key={label}><div><strong>{value}</strong>{action?<button className="office-ref-link" type="button" onClick={action}>{label}</button>:<span>{label}</span>}{action===onViewCorrections&&<small>{correctionLoading?t('Loading…','লোড হচ্ছে…'):cases===null?t('Source unavailable','উৎস অনুপলব্ধ'):formatCount(cases.filter(c=>c.reviewState.startsWith('PENDING')).length)+' '+t('pending','অপেক্ষমাণ')}</small>}</div><i className={'office-ref-kpi-icon '+tone}><Icon size={22} aria-hidden="true"/></i></div>)}
+      {kpis.map(({label,value,Icon,tone,action})=><div className="office-ref-kpi" key={label}><div><strong>{value}</strong>{action?<button className="office-ref-link" type="button" onClick={action}>{label}</button>:<span>{label}</span>}{action===onViewCorrections&&<small>{correctionLoading?t('Loading…','লোড হচ্ছে…'):cases===null?t('Source unavailable','উৎস অনুপলব্ধ'):formatCount(cases.filter(c=>['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length)+' '+t('pending','অপেক্ষমাণ')}</small>}</div><i className={'office-ref-kpi-icon '+tone}><Icon size={22} aria-hidden="true"/></i></div>)}
     </div>
     <section className="office-ref-report">
       <div className="office-ref-toolbar"><div><h2>{t('Payment analytics','পেমেন্ট বিশ্লেষণ')}</h2><span>{counts(parents.length)} {t('transactions','লেনদেন')}</span></div><div className="office-ref-actions">
@@ -145,7 +145,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
       </div>
     </section>
     <div className="office-ref-activity">
-      <PaymentRecordList kind="transactions" title={t('Payment activity','পেমেন্ট কার্যক্রম')} rows={rows} columns={columns} overview={{onFilter:()=>{setDraft(filters);setFilterOpen(true);document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});},filterOpen,onViewAll:onViewTransactions}} mobileMapping={{primary:'payment_head',identifier:'taxpayer_name',meta:['payer_name'],date:'date',status:'status',amount:'amount'}} onOpen={row=>{const p=parents.find(x=>x.id===row.parent_id);if(p)onOpenPayment(toStoryPaymentRow(p));}}/>
+      <PaymentRecordList key={JSON.stringify(filters)} kind="transactions" title={t('Payment activity','পেমেন্ট কার্যক্রম')} rows={rows} columns={columns} overview={{onFilter:()=>{setDraft(filters);setFilterOpen(true);document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});},filterOpen,onViewAll:onViewTransactions}} mobileMapping={{primary:'payment_head',identifier:'taxpayer_name',meta:['payer_name'],date:'date',status:'status',amount:'amount'}} onOpen={row=>{const p=parents.find(x=>x.id===row.parent_id);if(p)onOpenPayment(toStoryPaymentRow(p));}}/>
     </div>
     <details className="office-ref-evidence"><summary>{t('Operational review and source evidence','কার্যক্রম পর্যালোচনা ও উৎসের প্রমাণ')}</summary><OfficePaymentDashboardInsights payments={parents} year="all" language={language} formatCount={formatCount} formatDate={formatDate} onOpenPayment={onOpenPayment} onViewTransactions={onViewTransactions} onSelectYear={selectYear} loading={loading} error={error} onRetry={onRetry} evidenceOnly/></details>
   </div>;

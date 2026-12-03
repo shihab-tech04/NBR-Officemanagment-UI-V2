@@ -136,7 +136,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
         mobileCardMapping={mobileMapping} noCard aria-label={title}
         sortKey={sortedKey || undefined} sortDirection={sortDirection} onSortColumn={sortColumn}/>
       <div className="table-card__pagination"><Pagination page={visiblePage} total={filtered.length} perPage={pageSize} onPage={setPage}
-        perPageOptions={[5,10,20,50]} onPerPageChange={setPageSize}/>{overview&&<button className="table-card__toolbar-btn" type="button" onClick={overview.onViewAll}>{t('viewAll',{defaultValue:'View all'})}</button>}</div>
+        perPageOptions={[5,10,20,50]} onPerPageChange={setPageSize}/>{overview&&<button className="table-card__toolbar-btn" type="button" onClick={overview.onViewAll}>{t('viewAll',{defaultValue:t('transactions')})}</button>}</div>
     </section>
     {!isDesktop && filters.length > 0 && <MobileFilterOverlay isOpen={showFilters} filters={mobileFilters} values={draftFilters}
       onChange={change} onApply={apply} onReset={reset} onClose={()=>setShowFilters(false)}/>}

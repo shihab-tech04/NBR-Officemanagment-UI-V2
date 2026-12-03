@@ -24,7 +24,7 @@ export function serviceLabel(code:string){return code===NOT_RECORDED?'Not record
 const method=(p:StoryPayment)=>text(p.details?.paymentMethod)||text(p.details?.paymentChannel)||NOT_RECORDED;
 const methodNames:Record<string,string>={BKASH:'bKash',NAGAD:'Nagad',ROCKET:'Rocket',INTERNET_BANKING:'Internet banking',SONALI_E_SHEBA:'Sonali e-Sheba',BANK_BRANCH:'Bank branch',BEFTN_RTGS:'BEFTN / RTGS',VISA:'Visa',MASTERCARD:'Mastercard',NOW:'Pay online',OTC:'Bank branch'};
 export const overviewMethod=(p:StoryPayment)=>methodNames[method(p)]??method(p);
-const money=(p:StoryPayment,minor:number)=>p.status==='SIMULATED_SUCCESS'&&Number.isSafeInteger(minor)&&minor>=0?minor:null;
+const money=(p:StoryPayment,minor:number)=>p.status==='SIMULATED_SUCCESS'&&Number.isSafeInteger(minor)&&(p.service==='TRAVEL_TAX'?minor>=0:minor>0)?minor:null;
 export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
   const result:OverviewLine[]=[];
   for(const p of payments){
@@ -100,7 +100,11 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
   };
   const structure=(p:StoryPayment)=>{
     const rows=all.filter(r=>r.parent.id===p.id);
-    if(rows.length>1&&rows.every(r=>r.allocation))return 'Combined payment';
+    const d=p.details as (NonNullable<StoryPayment['details']>&{combinedPayment?:boolean})|undefined;
+    if(['TRAVEL_TAX','GIFT_TAX','TAX_WITH_RETURN'].includes(p.service))return 'Single payment';
+    if(d?.combinedPayment===true)return rows.length>0&&rows.every(r=>r.allocation)?'Combined payment':NOT_RECORDED;
+    if(d?.combinedPayment===false)return 'Single payment';
+    if(p.service==='OTHER_TAX_PAYMENT'&&d?.allocations&&d.allocations.length>1&&rows.length===d.allocations.length&&rows.every(r=>r.allocation))return 'Combined payment';
     if(rows.length===1&&rows[0].allocation)return 'Single payment';
     return NOT_RECORDED;
   };
@@ -108,5 +112,6 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
     const m=new Map<string,number>();for(const p of parents){const k=key(p);m.set(k,(m.get(k)??0)+1);}
     return [...m].map(([key,count])=>({key,count}));
   };
-  return [count(responsibility),count(access),count(structure)];
+  const complete=(keys:string[],groups:{key:string;count:number}[])=>[...keys.map(key=>({key,count:groups.find(g=>g.key===key)?.count??0})),...groups.filter(g=>!keys.includes(g.key))];
+  return [complete(['Own tax','Facilitated tax','Mixed'],count(responsibility)),complete(['Signed-in','Walk-in'],count(access)),complete(['Single payment','Combined payment'],count(structure))];
 }
