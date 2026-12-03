@@ -13,7 +13,7 @@ import {FilterPanel} from '../../components/filters/FilterPanel';
 import {MobileFilterOverlay} from '../../components/filters/MobileFilterOverlay';
 import {AppliedFilterChips} from '../../components/filters/AppliedFilterChips';
 import {useUIState} from '../../hooks/useUI';
-import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
+import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewHeadLabel,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
 import type {ColDef,FilterDef,TableRow} from '../modulePageUtils';
 
 type Props={payments:readonly StoryPayment[];year:string;onSelectYear:(v:string)=>void;language:'en'|'bn';loading:boolean;error:string;showSummary:boolean;formatCount:(n:number)=>string;formatDate:(v:string)=>string;onOpenPayment:(row:TableRow)=>void;onViewTransactions:()=>void;onViewCorrections:()=>void;onRetry:()=>void};
@@ -62,7 +62,9 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
   const empty=t('No matching payment records.','মিলে যায় এমন পেমেন্ট রেকর্ড নেই।');
   const unavailable=t('Payment data unavailable.','পেমেন্টের তথ্য অনুপলব্ধ।');
   const serviceGroups=groupOverview(scoped,l=>recordedService(l.parent),amountScope);
-  const heads=groupOverview(scoped,l=>l.head);
+  const heads=groupOverview(scoped,l=>l.headKey);
+  const headLabels=useMemo(()=>new Map(lines.map(l=>[l.headKey,l.head===NOT_RECORDED?unknown:overviewHeadLabel(l,language)])),[lines,language,unknown]);
+  const headLabel=(key:string)=>headLabels.get(key)??unknown;
   const yearGroups=groupOverview(scoped,l=>l.year);
   const years=yearGroups.filter(g=>g.key!==NOT_RECORDED).sort((a,b)=>a.key.localeCompare(b.key));
   const methods=groupOverview(scoped,l=>overviewMethod(l.parent),amountScope);
@@ -101,7 +103,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     const p=l.parent,d=p.details,base=toStoryPaymentRow(p),reference=recorded(d?.receiptReference)||recorded(p.certificateReference);
     const recipient=l.recipient||unknown;
     return {key:p.id+':'+l.index,parent_id:p.id,sort_date:Date.parse(p.createdAt),sort_amount:l.amountMinor,
-      payment_head:[l.head===NOT_RECORDED?service(recordedService(p)):named(l.head),!l.allocation?t('Parent record','মূল রেকর্ড'):''].filter(Boolean).join(' · '),
+      payment_head:[l.head===NOT_RECORDED?service(recordedService(p)):headLabel(l.headKey),!l.allocation?t('Parent record','মূল রেকর্ড'):''].filter(Boolean).join(' · '),
       payment_ref:reference,
       date:[Number.isFinite(Date.parse(p.createdAt))?formatDate(p.createdAt):unknown,l.year?('AY '+l.year):unknown].join(' · '),
       payer_name:safeOverviewName(d?.payerName)||(/^user(?:[1-9]|[12][0-9]|30)$/.test(d?.payerId??'')?d!.payerId!:unknown),
@@ -118,7 +120,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     filterDef('zone',t('Tax Zone','কর অঞ্চল'),uniq(lines.map(l=>recorded(l.parent.details?.taxZone)))),
     filterDef('circle',t('Tax Circle','কর সার্কেল'),uniq(lines.filter(l=>!draft.zone||l.parent.details?.taxZone===draft.zone).map(l=>recorded(l.parent.details?.taxCircle)))),
     filterDef('service',t('Tax Service','কর সেবা'),uniq(lines.map(l=>recordedService(l.parent))),service),
-    filterDef('head',t('Payment Head','পেমেন্ট হেড'),uniq(lines.filter(l=>!draft.service||recordedService(l.parent)===draft.service).map(l=>l.head)),named),
+    filterDef('head',t('Payment Head','পেমেন্ট হেড'),uniq(lines.filter(l=>!draft.service||recordedService(l.parent)===draft.service).map(l=>l.headKey)),headLabel),
     {key:'from',label:t('From date','শুরুর তারিখ'),type:'date'},
     {key:'to',label:t('To date','শেষ তারিখ'),type:'date',error:dateInvalid?t('To date must be on or after From date.','শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না।'):undefined},
   ];
@@ -131,7 +133,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     const reportColumns:ColDef[]=[{type:'col',col:{key:'dimension',label:t('Dimension','বিভাগ')}},{type:'col',col:{key:'name',label:t('Category','শ্রেণি')}},{type:'col',col:{key:'count',label:t('Transactions','লেনদেন')}},{type:'col',col:{key:'amount',label:t('Recorded amount (৳)','নথিভুক্ত পরিমাণ (৳)')}}];
     const records:TableRow[]=[];
     for(const [dimension,groups] of [[t('Tax service','কর সেবা'),serviceGroups],[t('Payment head','পেমেন্ট হেড'),heads],[t('Assessment year','করবর্ষ'),yearGroups],[t('Payment method','পেমেন্ট পদ্ধতি'),methods]] as [string,OverviewGroup[]][]){
-      for(const g of groups)records.push({dimension,name:dimension===t('Tax service','কর সেবা')?service(g.key):named(g.key),count:g.count,amount:g.amountMinor===null?'—':(g.amountMinor/100).toFixed(2)});
+      for(const g of groups)records.push({dimension,name:dimension===t('Tax service','কর সেবা')?service(g.key):dimension===t('Payment head','পেমেন্ট হেড')?headLabel(g.key):named(g.key),count:g.count,amount:g.amountMinor===null?'—':(g.amountMinor/100).toFixed(2)});
     }
     downloadPaymentTableCsv('payment-analytics',reportColumns,records);
   };
@@ -166,7 +168,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
           {section(t('Payment by Tax Service','কর সেবা অনুযায়ী পেমেন্ট'),<>{financialAvailable&&total!==null&&total>0?<div className="office-ref-donut"><svg viewBox="0 0 140 140" role="img" aria-label={t('Payment amount by tax service','কর সেবা অনুযায়ী পরিমাণ')}><circle cx="70" cy="70" r="53" fill="none" stroke="var(--color-border)" strokeWidth="18"/>{segments.map(s=><circle key={s.key} cx="70" cy="70" r="53" fill="none" stroke={s.color} strokeWidth="18" pathLength="100" strokeDasharray={s.share+' '+(100-s.share)} strokeDashoffset={-s.offset} transform="rotate(-90 70 70)"><title>{service(s.key)+' '+amount(s.amountMinor)+' '+percent(s.amountMinor??0,total)}</title></circle>)}</svg><div><strong title={amount(total)}>{axisAmount(total)}</strong><small>{t('Recorded','নথিভুক্ত')}</small></div></div>:<p>{financialAvailable&&total===0?t('No payable amount.','পরিশোধযোগ্য পরিমাণ নেই।'):t('Amount distribution unavailable.','পরিমাণের বিভাজন অনুপলব্ধ।')}</p>}<div className="office-ref-financial-list">{segments.map(s=><button type="button" key={s.key} onClick={()=>{const f={...filters,service:s.key,head:''};setFilters(f);setDraft(f);}}><span><i style={{background:s.color}}/>{service(s.key)}</span><strong>{amount(s.amountMinor)}</strong><em>{financialAvailable&&total?percent(s.amountMinor??0,total):'—'}</em></button>)}</div></>)}
         </div>
         <div className="office-ref-three">
-          {section(t('Payment Head','পেমেন্ট হেড'),<>{allocationTotal!==null&&allocationTotal>0&&<div className="office-ref-distribution">{heads.map((g,i)=><div key={g.key} title={lineLabel(g)} style={{width:(g.amountMinor??0)/allocationTotal*100+'%',background:palette[i%palette.length]}}/>)}</div>}<div className="office-ref-financial-list">{heads.map(g=><button type="button" key={g.key} onClick={()=>{const f={...filters,head:g.key};setFilters(f);setDraft(f);}}><span className="office-ref-head-label" title={named(g.key)}>{named(g.key)}</span><strong>{formatCount(g.count)}</strong><em>{amount(g.amountMinor)}</em></button>)}</div></>)}
+          {section(t('Payment Head','পেমেন্ট হেড'),<>{allocationTotal!==null&&allocationTotal>0&&<div className="office-ref-distribution">{heads.map((g,i)=><div key={g.key} title={headLabel(g.key)+' · '+amount(g.amountMinor)+' · '+formatCount(g.count)} style={{width:(g.amountMinor??0)/allocationTotal*100+'%',background:palette[i%palette.length]}}/>)}</div>}<div className="office-ref-financial-list">{heads.map(g=><button type="button" key={g.key} onClick={()=>{const f={...filters,head:g.key};setFilters(f);setDraft(f);}}><span className="office-ref-head-label" title={headLabel(g.key)}>{headLabel(g.key)}</span><strong>{formatCount(g.count)}</strong><em>{amount(g.amountMinor)}</em></button>)}</div></>)}
           {section(t('Assessment Year','করবর্ষ'),<>{years.length>0&&!years.some(g=>g.amountMinor===null)?<div className="office-ref-year-chart"><div className="office-ref-axis">{[1,.5,0].map(v=><span key={v}>{axisAmount(Math.round(yearMax*v))}</span>)}</div><div><svg viewBox="0 0 360 150" role="img" aria-label={t('Recorded amount by assessment year','করবর্ষ অনুযায়ী নথিভুক্ত পরিমাণ')}><g stroke="var(--color-border)">{[10,75,140].map(y=><line key={y} x1="0" y1={y} x2="360" y2={y}/>)}</g><polyline points={points.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="var(--color-primary)" strokeWidth="2.5"/>{points.map(p=><circle key={p.g.key} cx={p.x} cy={p.y} r="5" fill="var(--color-surface)" stroke="var(--color-primary)" strokeWidth="2"><title>{lineLabel(p.g)}</title></circle>)}</svg><div className="office-ref-year-labels">{years.map(g=><button className="office-ref-link" type="button" key={g.key} title={lineLabel(g)} onClick={()=>selectYear(g.key)}>{g.key}</button>)}</div></div></div>:<p>{t('Assessment-year amounts unavailable.','করবর্ষভিত্তিক পরিমাণ অনুপলব্ধ।')}</p>}{yearGroups.some(g=>g.key===NOT_RECORDED)&&<p>{t('Assessment year not recorded for some payments.','কিছু পেমেন্টের করবর্ষ নথিভুক্ত নয়।')}</p>}</>)}
           {section(t('Payment Method','পেমেন্ট পদ্ধতি'),<div className="office-ref-method-list">{methods.map(g=><div key={g.key}><div><span>{named(g.key)}</span><strong>{formatCount(g.count)}</strong><em>{percent(g.count,parents.length)}</em></div><div className="office-ref-method-track" role="progressbar" aria-valuemin={0} aria-valuemax={Math.max(1,parents.length)} aria-valuenow={g.count} aria-label={named(g.key)+' '+percent(g.count,parents.length)}><span style={{width:(parents.length?g.count/parents.length*100:0)+'%'}}/></div></div>)}</div>)}
         </div>
