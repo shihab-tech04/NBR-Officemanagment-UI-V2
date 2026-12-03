@@ -20,7 +20,7 @@ export interface ColGroup { label: string; groupKey?: string; cols: FlatCol[]; }
 export type ColDef = { type: "col"; col: FlatCol } | { type: "group"; group: ColGroup };
 
 export interface RowAction { id: string; label: string; labelKey?: string; icon: IconComponent; color?: string; }
-export interface FilterDef { key: string; label: string; labelKey?: string; type: "select" | "date" | "text"; options?: string[]; optionKeys?: Record<string, string>; }
+export interface FilterDef { key: string; label: string; labelKey?: string; type: "select" | "date" | "text"; options?: string[]; optionKeys?: Record<string, string>; optionLabels?: Record<string, string>; useProvidedOptions?: boolean; error?: string; }
 export interface KpiDef { label: string; labelKey?: string; value: string; color?: string; tone?: "primary" | "success" | "warning" | "error" | "neutral"; icon?: IconComponent; }
 
 export interface MobileCardMapping {

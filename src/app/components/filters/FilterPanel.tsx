@@ -20,6 +20,7 @@ interface FilterPanelProps {
   applyLabel?: string;
   sortSelectOptions?: boolean;
   searchableSelectsAfter?: number;
+  applyDisabled?: boolean;
 }
 
 export function FilterPanel({
@@ -34,6 +35,7 @@ export function FilterPanel({
   applyLabel,
   sortSelectOptions = false,
   searchableSelectsAfter,
+  applyDisabled = false,
 }: FilterPanelProps) {
   const { t: translate } = useTranslation("filters");
   const { t: translateTables, i18n } = useTranslation("tables");
@@ -47,10 +49,10 @@ export function FilterPanel({
         if (f.type === "select") {
           const opts = (f.options ?? []).map(o => ({
             value: o,
-            label: f.optionKeys?.[o] ? translate(f.optionKeys[o]) || o : localizeRecordValue(o, translateTables, i18n?.resolvedLanguage),
+            label: f.optionLabels?.[o] ?? (f.optionKeys?.[o] ? translate(f.optionKeys[o]) || o : localizeRecordValue(o, translateTables, i18n?.resolvedLanguage)),
           }));
 
-          if (f.key === "zone") {
+          if (f.key === "zone" && !f.useProvidedOptions) {
             const allOption = (f.options ?? []).find(o => o.startsWith("All"));
             const allLabel = allOption
               ? (f.optionKeys?.[allOption] ? translate(f.optionKeys[allOption]) || allOption : allOption)
@@ -96,6 +98,7 @@ export function FilterPanel({
               value={values[f.key] ?? ""}
               onChange={v => onChange(f.key, v)}
               compact
+              error={f.error}
             />
           );
         }
@@ -128,6 +131,7 @@ export function FilterPanel({
       <PrimaryButton
         size="sm"
         onClick={onApply}
+        disabled={applyDisabled}
         aria-label={applyLabel || translate("buttons.applyFilters") || "Apply filters"}
       >
         {applyLabel || translate("buttons.applyFilters")}
