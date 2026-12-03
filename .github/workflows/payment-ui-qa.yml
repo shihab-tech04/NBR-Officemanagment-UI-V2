@@ -19,7 +19,7 @@ jobs:
       - name: Notification session read state and verified SQL amount regressions
         run: npx vitest run src/app/services/__tests__/demoNotificationReadState.test.ts src/app/store/__tests__/paymentSqlNotifications.test.ts src/test/notificationHistoryNavigation.test.ts
       - name: Verify Overview chart aggregation and source-unavailable states
-        run: npx vitest run src/app/pages/payments/__tests__/officePaymentOverviewCharts.test.tsx src/app/pages/payments/__tests__/officePaymentMonitoringUi.test.tsx src/app/pages/payments/__tests__/officePaymentDashboard.test.ts
+        run: npx vitest run src/app/pages/payments/__tests__/officePaymentOverviewCharts.test.tsx src/app/pages/payments/__tests__/officePaymentMonitoringUi.test.tsx src/app/pages/payments/__tests__/officePaymentDashboard.test.ts src/app/pages/payments/__tests__/officePaymentReferenceModel.test.ts
       - name: Compile project for GitHub Pages
         run: npm run build
         env:

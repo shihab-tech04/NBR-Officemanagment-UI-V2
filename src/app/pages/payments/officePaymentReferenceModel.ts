@@ -1,0 +1,112 @@
+import type {StoryPayment} from './story1OfficeApi';
+import {getOfficePaymentItems} from './officeTransactionDetails';
+import {paymentServiceName,toStoryPaymentRow} from './story1PaymentPresentation';
+
+export type OverviewFilters={year:string;zone:string;circle:string;service:string;head:string;from:string;to:string};
+export const emptyOverviewFilters:OverviewFilters={year:'',zone:'',circle:'',service:'',head:'',from:'',to:''};
+export const NOT_RECORDED='__not_recorded__';
+export type OverviewLine={parent:StoryPayment;index:number;head:string;year:string;recipient:string;tin:string;amountMinor:number|null;allocation:boolean};
+export type OverviewGroup={key:string;count:number;amountMinor:number|null};
+const validTin=(v:unknown):v is string=>typeof v==='string'&&/^\d{12,13}$/.test(v);
+export const maskOverviewTin=(tin:string)=>validTin(tin)?tin.slice(0,3)+'*'.repeat(tin.length-6)+tin.slice(-3):'';
+export const safeOverviewName=(name:string|undefined)=>String(name??'').replace(/\b\d{12,13}\b/g,match=>maskOverviewTin(match)).trim();
+export const normOverviewYear=(value:unknown)=>typeof value==='string'&&/^20\d{2}[-–]\d{2}$/.test(value.trim())?value.trim().replace('–','-'):'';
+const text=(v:unknown)=>typeof v==='string'?v.trim():'';
+const dateFormatter=new Intl.DateTimeFormat('en-CA',{timeZone:'Asia/Dhaka',year:'numeric',month:'2-digit',day:'2-digit'});
+export function overviewDate(value:string):string{
+  const time=Date.parse(value);if(!Number.isFinite(time))return '';
+  const parts=dateFormatter.formatToParts(time);
+  const get=(type:string)=>parts.find(p=>p.type===type)?.value??'';
+  return get('year')+'-'+get('month')+'-'+get('day');
+}
+export function recordedService(p:StoryPayment){return text(p.service)||NOT_RECORDED;}
+export function serviceLabel(code:string){return code===NOT_RECORDED?'Not recorded':paymentServiceName[code]??code.replace(/_/g,' ');}
+const method=(p:StoryPayment)=>text(p.details?.paymentMethod)||text(p.details?.paymentChannel)||NOT_RECORDED;
+const methodNames:Record<string,string>={BKASH:'bKash',NAGAD:'Nagad',ROCKET:'Rocket',INTERNET_BANKING:'Internet banking',SONALI_E_SHEBA:'Sonali e-Sheba',BANK_BRANCH:'Bank branch',BEFTN_RTGS:'BEFTN / RTGS',VISA:'Visa',MASTERCARD:'Mastercard',NOW:'Pay online',OTC:'Bank branch'};
+export const overviewMethod=(p:StoryPayment)=>methodNames[method(p)]??method(p);
+const money=(p:StoryPayment,minor:number)=>p.status==='SIMULATED_SUCCESS'&&Number.isSafeInteger(minor)&&minor>=0?minor:null;
+export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
+  const result:OverviewLine[]=[];
+  for(const p of payments){
+    const d=p.details??{},items=getOfficePaymentItems(p);
+    if(items.length){
+      for(const [index,item] of items.entries()){
+        // The existing verified adapter reconciles all allocation/passenger
+        // amounts to the immutable parent. Travel has a parent-recorded AY.
+        result.push({parent:p,index,head:text(item.service)||NOT_RECORDED,
+          year:normOverviewYear(p.service==='TRAVEL_TAX'?d.assessmentYear:item.assessmentYear),
+          recipient:safeOverviewName(item.taxpayer),tin:validTin(item.taxpayerTin)?item.taxpayerTin:'',
+          amountMinor:money(p,item.amountMinor),allocation:true});
+      }
+    }else{
+      // Retain legacy parents without inventing allocation lines, heads or identities.
+      // A failed/unreconciled item payload must not produce an allocation amount.
+      const hasItems=Boolean(d.lines?.length||d.allocations?.length||d.passengers?.length||d.receiptSnapshot?.allocationItems?.length);
+      const row=toStoryPaymentRow(p);
+      result.push({parent:p,index:0,head:NOT_RECORDED,year:normOverviewYear(d.assessmentYear),
+        recipient:safeOverviewName(row.taxpayer_name),tin:!hasItems&&validTin(d.taxpayerTin)?d.taxpayerTin:'',
+        amountMinor:hasItems?null:money(p,p.amountMinor),allocation:false});
+    }
+  }
+  return result.sort((a,b)=>(Date.parse(b.parent.createdAt)||0)-(Date.parse(a.parent.createdAt)||0)||a.parent.id.localeCompare(b.parent.id)||a.index-b.index);
+}
+export function filterOverviewLines(lines:readonly OverviewLine[],f:OverviewFilters):OverviewLine[]{
+  return lines.filter(l=>{
+    const p=l.parent,d=p.details,date=overviewDate(p.createdAt);
+    return (!f.year||l.year===f.year)&&(!f.zone||text(d?.taxZone)===f.zone)&&(!f.circle||text(d?.taxCircle)===f.circle)&&
+      (!f.service||recordedService(p)===f.service)&&(!f.head||l.head===f.head)&&
+      (!f.from||Boolean(date)&&date>=f.from)&&(!f.to||Boolean(date)&&date<=f.to);
+  });
+}
+export const overviewParents=(lines:readonly OverviewLine[])=>[...new Map(lines.map(l=>[l.parent.id,l.parent])).values()];
+export function sumOverview(lines:readonly OverviewLine[]):number|null{
+  let total=0;
+  for(const l of lines){if(l.amountMinor===null||!Number.isSafeInteger(total+l.amountMinor))return null;total+=l.amountMinor;}
+  return total;
+}
+export function groupOverview(lines:readonly OverviewLine[],key:(l:OverviewLine)=>string):OverviewGroup[]{
+  const groups=new Map<string,OverviewLine[]>();
+  for(const l of lines){const k=key(l)||NOT_RECORDED;const v=groups.get(k)??[];v.push(l);groups.set(k,v);}
+  return [...groups].map(([key,rows])=>({key,count:overviewParents(rows).length,amountMinor:sumOverview(rows)})).sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+}
+export type OverviewPeriod='daily'|'weekly'|'monthly'|'yearly';
+export function overviewTrend(lines:readonly OverviewLine[],period:OverviewPeriod):OverviewGroup[]{
+  const key=(l:OverviewLine)=>{
+    const date=overviewDate(l.parent.createdAt);if(!date)return NOT_RECORDED;
+    if(period==='yearly')return date.slice(0,4);
+    if(period==='monthly')return date.slice(0,7);
+    if(period==='daily')return date;
+    const monday=new Date(date+'T00:00:00Z');monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));return monday.toISOString().slice(0,10);
+  };
+  return groupOverview(lines,key).sort((a,b)=>a.key.localeCompare(b.key));
+}
+export function overviewProfile(all:readonly OverviewLine[],selected:readonly OverviewLine[]){
+  const parents=overviewParents(selected);
+  const responsibility=(p:StoryPayment)=>{
+    const rows=all.filter(l=>l.parent.id===p.id);
+    const payer=p.details?.payerTin;
+    if(validTin(payer)&&rows.length&&rows.every(r=>validTin(r.tin))){
+      const own=rows.some(r=>r.tin===payer),other=rows.some(r=>r.tin!==payer);
+      return own&&other?'Mixed':own?'Own tax':'Facilitated tax';
+    }
+    const mode=p.details?.payerMode;
+    return mode==='SELF'?'Own tax':mode==='OTHER'?'Facilitated tax':mode==='MIXED'?'Mixed':NOT_RECORDED;
+  };
+  const access=(p:StoryPayment)=>{
+    // Only explicit source access markers establish this distinction.
+    const d=p.details as (NonNullable<StoryPayment['details']>&{accessMode?:string})|undefined;
+    const mode=d?.accessMode?.toUpperCase();
+    return mode==='SIGNED_IN'?'Signed-in':mode==='WALK_IN'?'Walk-in':NOT_RECORDED;
+  };
+  const structure=(p:StoryPayment)=>{
+    const rows=all.filter(r=>r.parent.id===p.id);
+    if(rows.length>1&&rows.every(r=>r.allocation))return 'Combined payment';
+    if(rows.length===1&&rows[0].allocation)return 'Single payment';
+    return NOT_RECORDED;
+  };
+  const count=(key:(p:StoryPayment)=>string)=>{
+    const m=new Map<string,number>();for(const p of parents){const k=key(p);m.set(k,(m.get(k)??0)+1);}
+    return [...m].map(([key,count])=>({key,count}));
+  };
+  return [count(responsibility),count(access),count(structure)];
+}
