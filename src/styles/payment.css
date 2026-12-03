@@ -351,3 +351,27 @@
 @media(max-width:1100px){.payment-dashboard__status-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:760px){.payment-dashboard__grid{grid-template-columns:1fr;}.payment-dashboard__status-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:480px){.payment-dashboard__status-grid{grid-template-columns:1fr 1fr;gap:var(--space-2);}.payment-dashboard__status{padding:var(--space-3);}.payment-dashboard__panel{padding:var(--space-4);}.payment-dashboard__recent-item{align-items:flex-start;}.payment-dashboard__recent-side{max-width:38%;}}
+
+/* Office Overview reference chart layout; scoped to the existing payment module. */
+.office-overview-chart-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--space-4);align-items:stretch;min-width:0}
+.office-overview-periods{display:flex;flex-wrap:wrap;gap:4px}
+.office-overview-periods button{font:inherit;font-size:var(--fs-body-sm);padding:6px 10px;min-height:36px;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border);border-radius:var(--radius-md);cursor:pointer}
+.office-overview-periods button[aria-pressed=true]{background:var(--color-primary-alpha-6);border-color:var(--color-primary);color:var(--color-primary);font-weight:600}
+.office-overview-periods button:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+.office-overview-trend-scroll{overflow-x:auto;min-width:0;max-width:100%}
+.office-overview-trend-bars{display:grid;gap:var(--space-2);padding:var(--space-2) 0}
+.office-overview-trend-item{display:grid;grid-template-rows:auto 148px auto auto;gap:6px;align-items:end;text-align:center;min-width:0;font-size:var(--fs-body-sm);font-variant-numeric:tabular-nums}
+.office-overview-trend-item strong{font-size:var(--fs-body-sm);overflow-wrap:anywhere}
+.office-overview-trend-item span,.office-overview-trend-item small{color:var(--color-text-secondary);overflow-wrap:anywhere}
+.office-overview-bar-track{height:148px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--color-border);background:repeating-linear-gradient(to top,transparent 0,transparent 36px,var(--color-border) 36px,var(--color-border) 37px)}
+.office-overview-bar-track>div{width:65%;max-width:36px;background:var(--color-primary);border-radius:4px 4px 0 0}
+.office-overview-donut{position:relative;width: min(180px,100%);aspect-ratio:1;margin:0 auto}
+.office-overview-donut svg{width:100%;height:100%;display:block}
+.office-overview-donut>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20%;text-align:center;pointer-events:none}
+.office-overview-donut strong{font-size:1.5rem;line-height:1.2}
+.office-overview-donut small{color:var(--color-text-secondary);font-size:var(--fs-caption)}
+.office-overview-legend{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.office-overview-legend i{width:10px;height:10px;flex:none;border-radius:2px}
+.payment-dashboard__recent-main>strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:1000px){.office-overview-chart-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.office-overview-periods button{min-height:44px}}
