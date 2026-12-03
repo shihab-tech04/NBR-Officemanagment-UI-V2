@@ -244,6 +244,29 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
         ...(human(head?.economicCode) !== '—' ? { economicCode: human(head?.economicCode) } : {}),
       };
     });
+  } else if (payment.service==='TAX_WITH_RETURN' &&
+    lines.some(line=>line?.totalAmount!==undefined&&line.amountMinor===undefined)) {
+    // Historical UI-originated Return accounting lines store taka, not paisa.
+    // Require the immutable receipt to corroborate every accounting row.
+    const snapshot=details.receiptSnapshot;
+    const tin=details.taxpayerTin;
+    const year=details.assessmentYear;
+    if(!snapshot||snapshot.paymentCategory!==payment.service||
+      travelAmountMinor(undefined,snapshot.totalAmount)!==payment.amountMinor||
+      !Array.isArray(snapshot.items)||snapshot.items.length!==lines.length||
+      typeof tin!=='string'||!/^\d{12,13}$/.test(tin)||
+      typeof year!=='string'||!/^20\d{2}[-–]\d{2}$/.test(year))return [];
+    for(const [index,line] of lines.entries()){
+      const saved=snapshot.items[index];
+      const minor=travelAmountMinor(line?.amountMinor,line?.totalAmount);
+      if(!line||!saved||!validAmount(minor)||!Number.isSafeInteger(line.headId)||
+        line.headId!==saved.headId||human(line.headNameEn)==='—'||
+        line.headNameEn!==saved.headNameEn||line.economicCode!==saved.economicCode||
+        travelAmountMinor(undefined,saved.totalAmount)!==minor)return [];
+      items.push({taxpayer:human(details.taxpayerName)!=='—'?human(details.taxpayerName):'TIN '+tin,
+        taxpayerTin:tin,service:human(line.headNameEn),assessmentYear:year,amountMinor:minor,
+        ...(human(line.economicCode)!=='—'?{economicCode:human(line.economicCode)}:{})});
+    }
   } else {
     items = lines.filter(line => validAmount(line?.amountMinor)).map(line => ({
       taxpayer: human(details.taxpayerName) !== '—' ? human(details.taxpayerName) : human(details.taxpayerTin) !== '—' ? 'TIN ' + details.taxpayerTin : '—',

@@ -64,13 +64,39 @@ export function sumOverview(lines:readonly OverviewLine[]):number|null{
   for(const l of lines){if(l.amountMinor===null||!Number.isSafeInteger(total+l.amountMinor))return null;total+=l.amountMinor;}
   return total;
 }
-export function groupOverview(lines:readonly OverviewLine[],key:(l:OverviewLine)=>string):OverviewGroup[]{
+/** Parent-level measures must not depend on the allocation parser.
+ * Keep allocation measures strict when the selected dimension splits a parent. */
+export type OverviewAmountScope='parent'|'allocation';
+export function overviewAmountScope(filters:OverviewFilters):OverviewAmountScope{
+  return filters.year||filters.head||filters.zone||filters.circle?'allocation':'parent';
+}
+export function sumOverviewParents(lines:readonly OverviewLine[]):number|null{
+  const seen=new Map<string,StoryPayment>();
+  let total=0;
+  for(const {parent:p} of lines){
+    if(!p.id.trim())return null;
+    const prior=seen.get(p.id);
+    if(prior){
+      if(prior.amountMinor!==p.amountMinor||prior.status!==p.status||prior.service!==p.service||prior.createdAt!==p.createdAt)return null;
+      continue;
+    }
+    seen.set(p.id,p);
+    const minor=money(p,p.amountMinor);
+    if(minor===null||!Number.isSafeInteger(total+minor))return null;
+    total+=minor;
+  }
+  return total;
+}
+export function sumOverviewAmount(lines:readonly OverviewLine[],scope:OverviewAmountScope):number|null{
+  return scope==='parent'?sumOverviewParents(lines):sumOverview(lines);
+}
+export function groupOverview(lines:readonly OverviewLine[],key:(l:OverviewLine)=>string,scope:OverviewAmountScope='allocation'):OverviewGroup[]{
   const groups=new Map<string,OverviewLine[]>();
   for(const l of lines){const k=key(l)||NOT_RECORDED;const v=groups.get(k)??[];v.push(l);groups.set(k,v);}
-  return [...groups].map(([key,rows])=>({key,count:overviewParents(rows).length,amountMinor:sumOverview(rows)})).sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
+  return [...groups].map(([key,rows])=>({key,count:overviewParents(rows).length,amountMinor:sumOverviewAmount(rows,scope)})).sort((a,b)=>b.count-a.count||a.key.localeCompare(b.key));
 }
 export type OverviewPeriod='daily'|'weekly'|'monthly'|'yearly';
-export function overviewTrend(lines:readonly OverviewLine[],period:OverviewPeriod):OverviewGroup[]{
+export function overviewTrend(lines:readonly OverviewLine[],period:OverviewPeriod,scope:OverviewAmountScope='allocation'):OverviewGroup[]{
   const key=(l:OverviewLine)=>{
     const date=overviewDate(l.parent.createdAt);if(!date)return NOT_RECORDED;
     if(period==='yearly')return date.slice(0,4);
@@ -78,7 +104,7 @@ export function overviewTrend(lines:readonly OverviewLine[],period:OverviewPerio
     if(period==='daily')return date;
     const monday=new Date(date+'T00:00:00Z');monday.setUTCDate(monday.getUTCDate()-((monday.getUTCDay()+6)%7));return monday.toISOString().slice(0,10);
   };
-  return groupOverview(lines,key).sort((a,b)=>a.key.localeCompare(b.key));
+  return groupOverview(lines,key,scope).sort((a,b)=>a.key.localeCompare(b.key));
 }
 export function overviewProfile(all:readonly OverviewLine[],selected:readonly OverviewLine[]){
   const parents=overviewParents(selected);
