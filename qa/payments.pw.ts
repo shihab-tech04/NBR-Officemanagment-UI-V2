@@ -672,10 +672,12 @@ test('reference Overview uses the source feed, scopes global filters and opens e
   await page.goto('/payments/overview');
   const root=page.getByTestId('office-reference-overview');
   await expect(root).toBeVisible();
-  await expect(root.locator('.office-ref-kpi')).toHaveCount(5);
-  const amount=root.locator('.office-ref-kpi').first().locator('strong');
-  await expect(amount).toContainText('242,500.00');
-  expect(await amount.evaluate(el=>getComputedStyle(el).whiteSpace)).toBe('nowrap');
+  await expect(root.locator('.office-ref-kpis > .stat-card')).toHaveCount(5);
+  const amount=root.locator('.office-ref-kpis > .stat-card').first().locator('.stat-card__value');
+  await expect(amount).toHaveAttribute('title', /242,500\.00/);
+  await expect(amount).toContainText('৳2.4L');
+  expect(await amount.evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await expect(root.locator('.office-ref-kpi')).toHaveCount(0);
   await expect(root.locator('.office-ref-top .office-ref-card')).toHaveCount(2);
   await expect(root.locator('.office-ref-three .office-ref-card')).toHaveCount(3);
   await expect(root.locator('.office-ref-profile section')).toHaveCount(3);
