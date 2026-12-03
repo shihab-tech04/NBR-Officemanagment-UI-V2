@@ -1,6 +1,8 @@
 import {useEffect,useMemo,useState} from 'react';
 import {Wallet,CreditCard,Users,FileCheck,FilePenLine,Filter,Download,Printer} from 'lucide-react';
 import type {StoryPayment} from './story1OfficeApi';
+import {StatCard} from '../../components/cards/StatCard';
+import {formatKpiDisplayValue} from '../../components/cards/KpiRow';
 import {listOfficeCorrectionInquiries,type OfficeCorrectionInquiry} from './correctionReviewApi';
 import {partitionOfficeCorrectionCases} from './officeCorrectionCaseCategories';
 import {officeMoney} from './officeTransactionDetails';
@@ -66,12 +68,19 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
   const points=years.map((g,i)=>({x:years.length===1?180:12+i*336/(years.length-1),y:140-(g.amountMinor??0)/yearMax*130,g}));
   let offset=0;
   const segments=serviceGroups.map((g,i)=>{const share=financialAvailable&&total&&g.amountMinor!==null?g.amountMinor/total*100:0;const r={...g,share,offset,color:palette[i%palette.length]};offset+=share;return r;});
+  const compactMoney=(minor:number|null)=>{
+    if(!available||minor===null)return '—';
+    const taka=minor/100;
+    if(taka<1000)return amount(minor);
+    const [unit,suffix]=taka>=10000000?[10000000,'Cr'] as const:taka>=100000?[100000,'L'] as const:[1000,'K'] as const;
+    return formatKpiDisplayValue('৳'+Number((taka/unit).toFixed(1))+suffix,language);
+  };
   const kpis=[
-    {label:t('Total recorded amount','মোট নথিভুক্ত পরিমাণ'),value:amount(total),Icon:Wallet,tone:'primary',action:undefined},
-    {label:t('Total transactions','মোট লেনদেন'),value:counts(parents.length),Icon:CreditCard,tone:'success',action:onViewTransactions},
-    {label:t('Identified taxpayers','শনাক্ত করদাতা'),value:counts(new Set(scoped.map(l=>l.tin).filter(Boolean)).size),Icon:Users,tone:'neutral',action:undefined},
-    {label:t('Recorded certificates','নথিভুক্ত সনদ'),value:counts(new Set(parents.filter(p=>p.status==='SIMULATED_SUCCESS').map(p=>recorded(p.certificateReference)).filter(Boolean)).size),Icon:FileCheck,tone:'warning',action:undefined},
-    {label:t('Correction requests','সংশোধন আবেদন'),value:cases===null?'—':formatCount(cases.length),Icon:FilePenLine,tone:'primary',action:onViewCorrections},
+    {label:t('Total recorded amount','মোট নথিভুক্ত পরিমাণ'),value:compactMoney(total),fullValue:amount(total),Icon:Wallet,tone:'primary' as const,action:undefined},
+    {label:t('Total transactions','মোট লেনদেন'),value:counts(parents.length),Icon:CreditCard,tone:'success' as const,action:onViewTransactions},
+    {label:t('Identified taxpayers','শনাক্ত করদাতা'),value:counts(new Set(scoped.map(l=>l.tin).filter(Boolean)).size),Icon:Users,tone:'neutral' as const,action:undefined},
+    {label:t('Recorded certificates','নথিভুক্ত সনদ'),value:counts(new Set(parents.filter(p=>p.status==='SIMULATED_SUCCESS').map(p=>recorded(p.certificateReference)).filter(Boolean)).size),Icon:FileCheck,tone:'warning' as const,action:undefined},
+    {label:t('Correction requests','সংশোধন আবেদন'),value:cases===null?'—':formatCount(cases.length),Icon:FilePenLine,tone:'primary' as const,action:onViewCorrections},
   ];
   const columns:ColDef[]=[
     {type:'col',col:{key:'payment_head',label:t('Payment head','পেমেন্ট হেড'),truncate:'long'}},
@@ -108,7 +117,10 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
   const filteredLabel=t('Filters apply to the authorized recorded payment feed. Amounts use reconciled allocation shares; missing evidence is not estimated.','ফিল্টার অনুমোদিত নথিভুক্ত পেমেন্ট উৎসে প্রযোজ্য। সমন্বিত বরাদ্দের পরিমাণ ব্যবহৃত হয়; অনুপস্থিত তথ্য অনুমান করা হয় না।');
   return <div className="office-ref-overview" data-testid="office-reference-overview">
     <div id="kpi-section-panel" hidden={!showSummary} className="office-ref-kpis">
-      {kpis.map(({label,value,Icon,tone,action})=><div className="office-ref-kpi" key={label}><div><strong title={value}>{value}</strong>{action?<button className="office-ref-link" type="button" onClick={action}>{label}</button>:<span>{label}</span>}{action===onViewCorrections&&<small>{correctionLoading?t('Loading…','লোড হচ্ছে…'):cases===null?t('Source unavailable','উৎস অনুপলব্ধ'):formatCount(cases.filter(c=>['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length)+' '+t('pending','অপেক্ষমাণ')}</small>}</div><i className={'office-ref-kpi-icon '+tone}><Icon size={22} aria-hidden="true"/></i></div>)}
+      {kpis.map(({label,value,fullValue,Icon,tone,action},index)=><StatCard key={label}
+        icon={Icon} value={value} fullValue={fullValue} label={label} tone={tone} onClick={action}
+        compactValue={index===0} loading={index===4?loading||correctionLoading:loading}
+        subInfo={index===4?(correctionLoading?t('Loading…','লোড হচ্ছে…'):cases===null?t('Source unavailable','উৎস অনুপলব্ধ'):formatCount(cases.filter(c=>['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length)+' '+t('pending','অপেক্ষমাণ')):undefined}/>)} 
     </div>
     <section className="office-ref-report">
       <div className="office-ref-toolbar"><div><h2>{t('Payment analytics','পেমেন্ট বিশ্লেষণ')}</h2><span>{counts(parents.length)} {t('transactions','লেনদেন')}</span></div><div className="office-ref-actions">
