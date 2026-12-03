@@ -31,7 +31,7 @@ type Props = {
   filters?: FilterDef[]; mobileMapping?: MobileCardMapping;
   kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers';
   onOpen: (record: TableRow) => void;
-  overview?: {onFilter:()=>void;filterOpen:boolean;onViewAll:()=>void};
+  overview?: {onFilter:()=>void;filterOpen:boolean;onViewAll:()=>void;exportColumns?:ColDef[];hasActiveFilters?:boolean};
 };
 
 /** Standard Office Management table + filter workflow, Payment-configured. */
@@ -119,7 +119,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   }];
 
   return <>
-    <MobileSearchFilter searchValue={query} onSearchChange={setQuery} onFilterClick={overview?.onFilter??toggle} hasActiveFilters={hasActiveFilters} placeholder={searchLabel}/>
+    <MobileSearchFilter searchValue={query} onSearchChange={setQuery} onFilterClick={overview?.onFilter??toggle} hasActiveFilters={overview?.hasActiveFilters??hasActiveFilters} placeholder={searchLabel}/>
     <section className="table-card payment-module__table-card" aria-label={title}>
       <div className="table-card__toolbar">
         <div className="table-card__title-group"><h2 className="table-card__title">{title}</h2><span className="table-card__count" aria-live="polite">{filtered.length} {t('records')}</span></div>
@@ -127,7 +127,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
         {(filters.length > 0||overview) && <button type="button" className={`table-card__toolbar-btn${(overview?.filterOpen??showFilters)?' table-card__toolbar-btn--active':''}`} onClick={overview?.onFilter??toggle} aria-expanded={overview?.filterOpen??showFilters}>
           <Filter size={13} aria-hidden="true"/>{t('filters')}
         </button>}
-        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(kind,columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
+        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(kind,overview?.exportColumns??columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
         <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--print" onClick={()=>window.print()}><Printer size={13} aria-hidden="true"/>{tc('actions.print')}</button>
       </div>
       {isDesktop && showFilters && filters.length > 0 && <div className="table-card__filter-panel"><FilterPanel filters={filters} values={draftFilters} onChange={change} onApply={apply} onReset={reset}/></div>}
