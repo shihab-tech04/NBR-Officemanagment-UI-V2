@@ -1,6 +1,6 @@
 import '../../../styles/office-taxpay-hero-preview.css';
 import type { CSSProperties } from 'react';
-import { WalletCards } from 'lucide-react';
+import { WalletCards, ReceiptText } from 'lucide-react';
 import type { BannerPalette } from './bannerPalette';
 
 type BannerPreviewData = BannerPalette & {
@@ -40,12 +40,11 @@ const DEFAULT_FIXED_COPY: BannerPreviewCopy = {
   action_bn: 'কর পরিশোধ',
 };
 
-export function BannerFullPreview({banner,imageSrc,device,language,travelAction,fixedCopy=DEFAULT_FIXED_COPY}:{
+export function BannerFullPreview({banner,imageSrc,device,language,fixedCopy=DEFAULT_FIXED_COPY}:{
   banner:BannerPreviewData;
   imageSrc:string|null;
   device:BannerPreviewDevice;
   language:BannerPreviewLanguage;
-  travelAction:string;
   fixedCopy?:BannerPreviewCopy;
 }) {
   const fallback=TAXPAY_BANNER_FALLBACK_THEMES[banner.service_code || 'intro'] || TAXPAY_BANNER_FALLBACK_THEMES.intro;
@@ -61,29 +60,35 @@ export function BannerFullPreview({banner,imageSrc,device,language,travelAction,
   } as CSSProperties;
   const isMobile=device==='mobile';
   const bn=language==='bn';
-  const title=isMobile?(bn?fixedCopy.mobile_heading_bn:fixedCopy.mobile_heading_en):(bn?fixedCopy.heading_bn:fixedCopy.heading_en);
+  // Mirror the current Taxpayer Home 2 normalization, preserving custom CMS copy.
+  const rawTitle=isMobile?(bn?fixedCopy.mobile_heading_bn:fixedCopy.mobile_heading_en):(bn?fixedCopy.heading_bn:fixedCopy.heading_en);
+  const title=!rawTitle?.trim() || (bn
+    ? ['কর পরিশোধে আর বিভ্রান্তি নয়।','কর পরিশোধ সহজ করুন','কর পরিশোধ'].includes(rawTitle.trim())
+    : ['Tax payments, without the confusion','Pay tax with confidence','Tax payments'].includes(rawTitle.trim()))
+    ? (bn?'ডিজিটালভাবে কর পরিশোধ ও পরিচালনা করুন':'Pay and Manage Your Taxes Digitally') : rawTitle;
   const body=isMobile?(bn?fixedCopy.mobile_description_bn:fixedCopy.mobile_description_en):(bn?fixedCopy.description_bn:fixedCopy.description_en);
-  const action=bn?fixedCopy.action_bn:fixedCopy.action_en;
-  const giftAction=bn?'দান কর':'Gift Tax';
+  const rawAction=bn?fixedCopy.action_bn:fixedCopy.action_en;
+  const value=rawAction?.trim();
+  const action=!value || (bn ? value==='কর পরিশোধ' || value==='কর দিন' : value==='Pay Tax')
+    ? (bn?'আয়কর পরিশোধ করুন':'Pay Income Tax') : rawAction;
+  const otherAction=bn?'অন্যান্য কর':'Other Tax';
   const announcedTitle=/[.!?।]$/u.test(title) ? title : title+(bn?'।':'.');
   return <section className={"cms-theme-preview cms-theme-preview--"+device}
     data-payment-service={banner.service_code || undefined}
     data-fixed-left="true"
-    data-preview-action-count="3"
+    data-preview-action-count="2"
     data-preview-palette={customPalette ? 'image' : 'fallback'}
     style={theme} role="img" aria-label={
-      "Unpublished "+device+" banner preview. আমার করের টাকায় গড়বো স্বদেশ. "+announcedTitle+" "+body+" Actions shown: "+action+"; "+travelAction+"; "+giftAction+"."
+      "Unpublished "+device+" banner preview. "+announcedTitle+" "+body+" Actions shown: "+action+"; "+otherAction+"."
     }>
     <div className="cms-theme-preview__copy">
-      <span className="cms-theme-preview__slogan" lang="bn">আমার করের টাকায় গড়বো স্বদেশ</span>
       <h3>{title}</h3>
       <p>{body}</p>
       <div className="cms-theme-preview__actions" aria-hidden="true">
         <span className="cms-theme-preview__primary">
-          <WalletCards size={16}/>{action}
+          <WalletCards size={18}/>{action}
         </span>
-        <span className="cms-theme-preview__outline"><WalletCards size={16}/>{travelAction}</span>
-        <span className="cms-theme-preview__gift"><WalletCards size={16}/>{giftAction}</span>
+        <span className="cms-theme-preview__outline"><ReceiptText size={18}/>{otherAction}</span>
       </div>
     </div>
     <div className="cms-theme-preview__media" aria-hidden="true">

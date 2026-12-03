@@ -509,7 +509,7 @@ export function ContentManagementPage() {
               </div>;
             })}
           </div>
-          <p className="cms-editor__note">The public carousel keeps the main banner’s heading, description and Pay Tax label, plus the Travel Tax label, fixed. Each slide supplies its own artwork and palette. Preview combines this draft’s desktop/mobile artwork and palette with the active intro and Travel Tax copy.</p>
+          <p className="cms-editor__note">The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed. Each slide supplies its own artwork and palette. Preview combines this draft’s desktop/mobile artwork and palette with the active intro copy.</p>
           <div className="cms-palette-heading">
             <h3>Image-matched banner colors</h3>
             <div className="cms-palette-heading__actions">
@@ -571,11 +571,7 @@ export function ContentManagementPage() {
       </div>
       <BannerFullPreview banner={draft} imageSrc={previewImage} device={previewDevice}
         language={previewLanguage}
-        fixedCopy={draft.service_code ? banners.find(row => row.service_code===null) : draft}
-        travelAction={previewLanguage==='bn'
-          ? ((draft.service_code==='TRAVEL_TAX' ? draft.action_bn : banners.find(row => row.service_code==='TRAVEL_TAX')?.action_bn) || 'ভ্রমণ কর পরিশোধ')
-          : ((draft.service_code==='TRAVEL_TAX' ? draft.action_en : banners.find(row => row.service_code==='TRAVEL_TAX')?.action_en) || 'Pay Travel Tax')
-        } />
+        fixedCopy={draft.service_code ? banners.find(row => row.service_code===null) : draft} />
       <p className="cms-palette-note">Preview only. Image, text and colors become public only after Publish to TaxPay succeeds.</p>
     </AppModal>}
     {deleteRequested && draft && <SConfirmModal
