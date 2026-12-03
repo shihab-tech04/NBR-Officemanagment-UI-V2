@@ -1,4 +1,6 @@
 import type {StoryPayment} from './story1OfficeApi';
+import type {OfficeCorrectionQueue,OfficeCorrectionInquiry} from './correctionReviewApi';
+import {partitionOfficeCorrectionCases} from './officeCorrectionCaseCategories';
 import {getOfficePaymentItems,type OfficePaymentItem} from './officeTransactionDetails';
 import {OVERVIEW_SOURCE_HEADS} from './officeOverviewSourceHeads';
 import {paymentServiceName,toStoryPaymentRow} from './story1PaymentPresentation';
@@ -176,4 +178,12 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
   };
   const complete=(keys:string[],groups:{key:string;count:number}[])=>[...keys.map(key=>({key,count:groups.find(g=>g.key===key)?.count??0})),...groups.filter(g=>!keys.includes(g.key))];
   return [complete(['Own tax','Facilitated tax','Mixed'],count(responsibility)),complete(['Signed-in','Walk-in'],count(access)),complete(['Single payment','Combined payment'],count(structure))];
+}
+
+/** The direct Super Admin endpoint is report-only. An empty correction partition
+ * of that response does not establish a zero correction count. Do not widen
+ * the caller's queue or use privileged reporting data in the UI. */
+export function overviewAuthorizedCorrections(queue:OfficeCorrectionQueue):OfficeCorrectionInquiry[]|null{
+  if(!queue.enabled||!queue.role||queue.role==='SUPER_ADMIN')return null;
+  return partitionOfficeCorrectionCases(queue.items).corrections;
 }

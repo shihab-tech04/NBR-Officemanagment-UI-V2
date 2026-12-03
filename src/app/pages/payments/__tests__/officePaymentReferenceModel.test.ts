@@ -1,6 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import type {StoryPayment} from '../story1OfficeApi';
-import {overviewLines,filterOverviewLines,emptyOverviewFilters,sumOverview,overviewParents,overviewTrend,overviewProfile,maskOverviewTin,groupOverview,NOT_RECORDED,sumOverviewParents,sumOverviewAmount,overviewAmountScope,overviewHeadLabel} from '../officePaymentReferenceModel';
+import type {OfficeCorrectionInquiry} from '../correctionReviewApi';
+import {overviewLines,filterOverviewLines,emptyOverviewFilters,sumOverview,overviewParents,overviewTrend,overviewProfile,maskOverviewTin,groupOverview,NOT_RECORDED,sumOverviewParents,sumOverviewAmount,overviewAmountScope,overviewHeadLabel,overviewAuthorizedCorrections} from '../officePaymentReferenceModel';
 const p:StoryPayment={id:'a',service:'OTHER_TAX_PAYMENT',status:'SIMULATED_SUCCESS',amountMinor:3000,createdAt:'2026-12-02T18:00:00Z',details:{taxpayerTin:'123456789012',payerTin:'123456789012',payerMode:'SELF',assessmentYear:'2026-27',taxZone:'Zone A',taxCircle:'Circle 1',lines:[{headNameEn:'Sec. 64',amountMinor:1000},{headNameEn:'Sec. 63',amountMinor:2000}]}};
 describe('reference overview uses reconciled source data',()=>{
  it('filters allocation head, source jurisdiction and Bangladesh date without duplicating parent amount',()=>{
@@ -97,5 +98,21 @@ describe('Payment Profile recorded access evidence',()=>{
      {...p,id:'conflict',details:details('user1','WALK_IN')},
    ]);
    expect(overviewProfile(rows,rows)[1]).toEqual([{key:'Signed-in',count:1},{key:'Walk-in',count:1},{key:NOT_RECORDED,count:1}]);
+ });
+});
+
+describe('Overview correction queue scope',()=>{
+ const correction:OfficeCorrectionInquiry={requestId:'c1',sourceEventId:'e1',sourceEventType:'CORRECTION_SUBMITTED',sourcePaymentId:'a',sourcePaymentKind:'TAXPAY_STORY_PAYMENT',caseKind:'CORRECTION_REVIEW',originalReference:'test-ref',reason:'Wrong allocation',requestedOutcome:'Review',evidenceState:'PENDING_EVIDENCE',changeKind:null,oldValue:null,newValue:null,createdAt:'2026-12-03T00:00:00Z',reviewState:'PENDING',reviewRevision:1,reviewUpdatedAt:'2026-12-03T00:00:00Z',decisionHistory:[],pendingDelivery:false,deliveryState:null,lastDeliveryError:null,availableActions:[]};
+ const report:OfficeCorrectionInquiry={...correction,requestId:'r1',caseKind:'UNSOLICITED_PAYMENT_REPORT'};
+ it('never reports zero corrections from a disabled or report-only queue',()=>{
+   expect(overviewAuthorizedCorrections({enabled:false,role:null,items:[]})).toBeNull();
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',items:[report]})).toBeNull();
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',items:[]})).toBeNull();
+ });
+ it('preserves a true empty authorized review queue and separates reports',()=>{
+   for(const role of ['MAKER','REVIEWER','APPROVER'] as const){
+     expect(overviewAuthorizedCorrections({enabled:true,role,items:[]})).toEqual([]);
+     expect(overviewAuthorizedCorrections({enabled:true,role,items:[correction,report]})).toEqual([correction]);
+   }
  });
 });

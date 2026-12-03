@@ -4,7 +4,6 @@ import type {StoryPayment} from './story1OfficeApi';
 import {StatCard} from '../../components/cards/StatCard';
 import {formatKpiDisplayValue} from '../../components/cards/KpiRow';
 import {listOfficeCorrectionInquiries,type OfficeCorrectionInquiry} from './correctionReviewApi';
-import {partitionOfficeCorrectionCases} from './officeCorrectionCaseCategories';
 import {officeMoney} from './officeTransactionDetails';
 import {toStoryPaymentRow} from './story1PaymentPresentation';
 import {PaymentRecordList} from './PaymentRecordList';
@@ -13,7 +12,7 @@ import {FilterPanel} from '../../components/filters/FilterPanel';
 import {MobileFilterOverlay} from '../../components/filters/MobileFilterOverlay';
 import {AppliedFilterChips} from '../../components/filters/AppliedFilterChips';
 import {useUIState} from '../../hooks/useUI';
-import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewHeadLabel,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
+import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewAuthorizedCorrections,overviewHeadLabel,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
 import type {ColDef,FilterDef,TableRow} from '../modulePageUtils';
 
 type Props={payments:readonly StoryPayment[];year:string;onSelectYear:(v:string)=>void;language:'en'|'bn';loading:boolean;error:string;showSummary:boolean;formatCount:(n:number)=>string;formatDate:(v:string)=>string;onOpenPayment:(row:TableRow)=>void;onViewTransactions:()=>void;onViewCorrections:()=>void;onRetry:()=>void};
@@ -36,7 +35,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
   useEffect(()=>{
     let active=true,request=0;
     const refresh=()=>{const current=++request;setCorrectionLoading(true);setCorrections(null);void listOfficeCorrectionInquiries().then(q=>{
-      if(active&&request===current){setCorrections(q.enabled?partitionOfficeCorrectionCases(q.items).corrections:null);setCorrectionLoading(false);}
+      if(active&&request===current){setCorrections(overviewAuthorizedCorrections(q));setCorrectionLoading(false);}
     }).catch(()=>{if(active&&request===current){setCorrections(null);setCorrectionLoading(false);}});};
     refresh();window.addEventListener('focus',refresh);
     return()=>{active=false;window.removeEventListener('focus',refresh);};
@@ -88,7 +87,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     {label:t('Total recorded amount','মোট নথিভুক্ত পরিমাণ'),value:compactMoney(total),fullValue:amount(total),Icon:Wallet,tone:'primary' as const,action:undefined},
     {label:t('Total transactions','মোট লেনদেন'),value:counts(parents.length),Icon:CreditCard,tone:'success' as const,action:onViewTransactions},
     {label:t('Identified taxpayers','শনাক্ত করদাতা'),value:counts(new Set(scoped.map(l=>l.tin).filter(Boolean)).size),Icon:Users,tone:'neutral' as const,action:undefined},
-    {label:t('Recorded certificates','নথিভুক্ত সনদ'),value:counts(new Set(parents.filter(p=>p.status==='SIMULATED_SUCCESS').map(p=>recorded(p.certificateReference)).filter(Boolean)).size),Icon:FileCheck,tone:'warning' as const,action:undefined},
+    {label:t('Certificate references','সনদের রেফারেন্স'),value:counts(new Set(parents.filter(p=>p.status==='SIMULATED_SUCCESS').map(p=>recorded(p.certificateReference)).filter(Boolean)).size),Icon:FileCheck,tone:'warning' as const,action:undefined},
     {label:t('Correction requests','সংশোধন আবেদন'),value:cases===null?'—':formatCount(cases.length),Icon:FilePenLine,tone:'primary' as const,action:onViewCorrections},
   ];
   const columns:ColDef[]=[
@@ -177,7 +176,7 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
       </div>
     </section>
     <div className="office-ref-activity">
-      <PaymentRecordList key={JSON.stringify(filters)} kind="transactions" title={t('Payment Activity','পেমেন্ট কার্যক্রম')} rows={rows} columns={columns} overview={{onFilter:()=>{if(!filterOpen)setDraft(filters);if(isDesktop&&filterOpen)document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});else scrollToFilters.current=isDesktop;setFilterOpen(true);},filterOpen,onViewAll:onViewTransactions,hasActiveFilters:activeFilters,exportColumns:[...columns,{type:'col',col:{key:'payment_ref',label:t('Payment reference','পেমেন্ট রেফারেন্স')}}]}} mobileMapping={{primary:'payment_head',identifier:'taxpayer_name',meta:['payer_name'],date:'date',status:'status',amount:'amount'}} onOpen={row=>{const p=parents.find(x=>x.id===row.parent_id);if(p)onOpenPayment(toStoryPaymentRow(p));}}/>
+      <PaymentRecordList key={JSON.stringify(filters)} kind="transactions" title={t('Payment Activity','পেমেন্ট কার্যক্রম')} rows={rows} columns={columns} overview={{onFilter:()=>{if(!filterOpen)setDraft(filters);if(isDesktop&&filterOpen)document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});else scrollToFilters.current=isDesktop;setFilterOpen(true);},filterOpen,onViewAll:onViewTransactions,hasActiveFilters:activeFilters,exportColumns:[...columns,{type:'col',col:{key:'payment_ref',label:t('Payment reference','পেমেন্ট রেফারেন্স')}}]}} mobileMapping={{primary:'payment_head',identifier:'taxpayer_name',meta:['payer_name','amount'],date:'date',status:'status',amount:'amount'}} onOpen={row=>{const p=parents.find(x=>x.id===row.parent_id);if(p)onOpenPayment(toStoryPaymentRow(p));}}/>
     </div>
   </div>;
 }
