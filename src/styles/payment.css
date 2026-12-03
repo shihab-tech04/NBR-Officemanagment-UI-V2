@@ -460,3 +460,16 @@
 @media(max-width:760px){.office-ref-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.office-ref-kpi{min-height:88px}.office-ref-kpi strong{font-size:20px}.office-ref-kpi-icon{width:32px;height:32px}.office-ref-profile{grid-template-columns:1fr}.office-ref-profile section{border-right:0;border-bottom:1px solid var(--color-border)}.office-ref-profile section:last-child{border-bottom:0}.office-ref-analytics{padding:10px}.office-ref-fields{grid-template-columns:1fr;padding:12px}.office-ref-filter{margin:10px}.office-ref-actions button,.office-ref-periods button{min-height:44px}.office-ref-kpi span,.office-ref-kpi button{overflow-wrap:anywhere}.office-ref-bar-chart{min-width:340px}}
 @media(max-width:400px){.office-ref-kpi{flex-wrap:wrap;align-content:space-between}.office-ref-kpi-icon{display:none}.office-ref-toolbar{padding:12px}.office-ref-financial-list button{gap:4px}}
 @media print{.office-ref-actions,.office-ref-filter,.office-ref-periods,.office-ref-evidence:not([open]){display:none!important}.office-ref-card{break-inside:avoid}.office-ref-report{border:0}.office-ref-financial-list,.office-ref-method-list{max-height:none;overflow:visible}}
+
+/* Prevent exact amounts from breaking mid-digit at normal desktop widths. */
+.office-ref-kpi:first-child{position:relative}
+.office-ref-kpi:first-child>div{width:100%}
+.office-ref-kpi:first-child strong{white-space:nowrap;font-size:clamp(16px,1.32vw,24px);letter-spacing:-.45px}
+.office-ref-kpi:first-child span{padding-right:38px}
+.office-ref-kpi:first-child .office-ref-kpi-icon{position:absolute;right:12px;bottom:12px;width:30px;height:30px}
+.office-ref-kpi:first-child .office-ref-kpi-icon svg{width:18px;height:18px}
+.office-ref-method-list>div>.office-ref-method-track{display:block;width:100%;height:7px;background:var(--color-surface-secondary);border-radius:4px;overflow:hidden;margin-top:6px}
+.office-ref-method-track>span{display:block;height:100%;background:var(--color-primary);border-radius:4px}
+.office-ref-kpi:first-child strong,.office-ref-donut strong{font-family:var(--font-family,inherit),"Noto Sans Bengali",sans-serif}
+.office-ref-donut strong{font-size:16px}
+@media(max-width:760px){.office-ref-kpi:first-child strong{font-size:clamp(14px,4.4vw,21px)}.office-ref-kpi:first-child span{padding-right:0}.office-ref-kpi:first-child .office-ref-kpi-icon{display:none}}
