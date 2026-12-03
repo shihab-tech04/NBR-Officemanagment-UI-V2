@@ -276,7 +276,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [officeCorrectionLoading,setOfficeCorrectionLoading] = useState(false);
   const [officeCorrectionError,setOfficeCorrectionError] = useState('');
   const [correctionRefreshKey,setCorrectionRefreshKey] = useState(0);
-  const [correctionDecision,setCorrectionDecision] = useState<{requestId:string;action:CorrectionReviewAction}|null>(null);
+  const [correctionDecision,setCorrectionDecision] = useState<{requestId:string;action:CorrectionReviewAction;idempotencyKey:string}|null>(null);
   const [correctionDecisionReason,setCorrectionDecisionReason] = useState('');
   const [correctionDecisionError,setCorrectionDecisionError] = useState('');
   const [correctionDecisionSubmitting,setCorrectionDecisionSubmitting] = useState(false);
@@ -424,7 +424,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     setCorrectionDecisionSubmitting(true);setCorrectionDecisionError('');
     try{
       await submitOfficeCorrectionDecision(correctionDecision.requestId,correctionDecision.action,
-        reason,crypto.randomUUID());
+        reason,correctionDecision.idempotencyKey);
       setCorrectionDecision(null);setCorrectionDecisionReason('');setDetails(null);
       setCorrectionRefreshKey(value=>value+1);
     }catch(error){
@@ -545,8 +545,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     taxpayer:item.originalReference,
     reason:item.reason,
     amount:'—',
-    stage:correctionStateLabel(item.reviewState),
-    status:correctionStateLabel(item.reviewState),
+    stage:item.caseKind==='UNSOLICITED_PAYMENT_REPORT'&&officeCorrectionQueue.role==='SUPER_ADMIN'&&item.reviewState==='PENDING_OFFICER'?(i18n.resolvedLanguage?.startsWith('bn')?'সুপার অ্যাডমিনের অপেক্ষায়':'Waiting for Super Admin'):correctionStateLabel(item.reviewState),
+    status:item.caseKind==='UNSOLICITED_PAYMENT_REPORT'&&officeCorrectionQueue.role==='SUPER_ADMIN'&&item.reviewState==='PENDING_OFFICER'?(i18n.resolvedLanguage?.startsWith('bn')?'অপেক্ষমাণ':'Pending'):correctionStateLabel(item.reviewState),
     original_reference:item.originalReference,
     requested_outcome:item.requestedOutcome,
     supporting_evidence:item.evidenceNote??'—',
@@ -889,8 +889,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       title={details?.title} rowData={!isTransactionDetails ? details?.record ?? null : null}
       extraFooterActions={selectedCorrectionId&&selectedCorrectionActions.length>0?<div className="flex flex-wrap gap-2">
         {selectedCorrectionActions.map(action=>{
-          const startReview=action==='MAKER_ACKNOWLEDGE'||action==='REVIEWER_VERIFY'||action==='APPROVER_CLOSE';
-          const onClick=()=>{setCorrectionDecision({requestId:selectedCorrectionId,action});setCorrectionDecisionReason('');setCorrectionDecisionError('');};
+          const startReview=action==='APPROVE'||action==='MAKER_ACKNOWLEDGE'||action==='REVIEWER_VERIFY'||action==='APPROVER_CLOSE';
+          const onClick=()=>{setCorrectionDecision({requestId:selectedCorrectionId,action,idempotencyKey:crypto.randomUUID()});setCorrectionDecisionReason('');setCorrectionDecisionError('');};
           return startReview
             ?<PrimaryButton key={action} size="sm" onClick={onClick}>{correctionActionLabel(action)}</PrimaryButton>
             :<SecondaryButton key={action} size="sm" onClick={onClick}>{correctionActionLabel(action)}</SecondaryButton>;
