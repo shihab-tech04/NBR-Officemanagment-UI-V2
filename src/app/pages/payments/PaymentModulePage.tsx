@@ -29,7 +29,7 @@ import {OfficeConsolidatedTaxpayerLedger} from './OfficeConsolidatedTaxpayerLedg
 import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJourneyEvidence';
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
-import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
+import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
 import { OfficeTaxpayer360Activity, OfficeTaxpayer360Notices } from './OfficeTaxpayer360Activity';
@@ -650,34 +650,24 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   );
   const overview=()=> <>
     {toolbar(t('overview'))}
-    <div className="payment-module__year-control">{yearSelect}</div>
-    {storySummary?.amountMinor===null&&<p role="alert" className="table-page__desc">{i18n.resolvedLanguage==='bn'?'পেমেন্টের পরিমাণ যাচাই করা যায়নি।':'Could not verify the payment amounts.'}</p>}
-    {showKpis([
-      kpi(i18n.resolvedLanguage==='bn'?'পেমেন্ট রেকর্ড':'Payment records',storySummary?displayNumber(storySummary.count):'—',CreditCard),
-      kpi(i18n.resolvedLanguage==='bn'?'মোট নথিভুক্ত পরিমাণ':'Total recorded amount',!storySummary||storySummary.amountMinor===null?'—':displayMoney(storySummary.amountMinor/100),Wallet),
-      kpi(i18n.resolvedLanguage==='bn'?'সেবার ধরন':'Service categories',storySummary?displayNumber(storySummary.services):'—',BarChart3),
-      kpi(i18n.resolvedLanguage==='bn'?'ইন-অ্যাপ বিজ্ঞপ্তি':'In-app payment notices',storySummary&&!storyNoticeUnavailable?displayNumber(storySummary.notificationCount):'—',Users),
-      kpi(i18n.resolvedLanguage==='bn'?'সর্বশেষ রেকর্ড':'Latest record',storySummary?.latestDate?displayEventDate(storySummary.latestDate):'—',Clock3),
-    ])}
-    <OfficePaymentDashboardInsights
-      payments={storySummary?storyPayments:[]} year={scopeYear}
-      loading={storyLoading} error={storyError}
-      onRetry={()=>setStoryRefreshKey(value=>value+1)}
-      language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'}
-      formatCount={displayNumber} formatDate={displayEventDate}
-      onOpenPayment={row=>view(row,t('transactions'))}
-      onViewTransactions={()=>goto('transactions')}
-      onSelectYear={setScopeYear}/>
+    <OfficePaymentReferenceOverview payments={storyPayments} year={scopeYear} onSelectYear={setScopeYear}
+      language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} loading={storyLoading} error={storyError}
+      showSummary={kpiOpen} formatCount={displayNumber} formatDate={displayEventDate}
+      onOpenPayment={row=>view(row,t('transactions'))} onViewTransactions={()=>goto('transactions')}
+      onViewCorrections={()=>goto('corrections')} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
+    <details className="office-ref-evidence"><summary>{i18n.resolvedLanguage?.startsWith('bn')?'সাম্প্রতিক বিজ্ঞপ্তি ও পরবর্তী কার্যক্রম':'Recent notices and further actions'}</summary>
     <div className="payment-module__summary-grid">
       <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('attention')}</h2><SecondaryButton size="sm" onClick={()=>goto('corrections')}>{t('viewQueue')}</SecondaryButton></div>
         <p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'পেমেন্টস > ট্রানজ্যাকশনস-এ পেমেন্ট রেকর্ড দেখুন। কর্মকর্তার অনুমোদন এখনো চালু নেই।':'View payment records under Payments > Transactions. Officer approvals are not available yet.'}</p>
       </section>
       <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('recentAudit')}</h2><SecondaryButton size="sm" onClick={()=>navigate('/audit/audit-trail')}>{t('centralAudit')}</SecondaryButton></div>
-        {storySummary&&storyNotices.slice(0,4).map(n=><button className="payment-module__record-link" key={`story-${n.id}`} type="button" onClick={()=>{setPaymentDataset('connected');goto('transactions');}}><strong>{t('payments')}</strong><p>{displayEventDate(n.createdAt)} · {n.paymentId}</p></button>)}
+        {storySummary&&storyNotices.slice(0,4).map(n=><button className="payment-module__record-link" key={`story-${n.id}`} type="button" onClick={()=>{setPaymentDataset('connected');goto('transactions');}}><strong>{t('payments')}</strong><p>{displayEventDate(n.createdAt)}</p></button>)}
         {storySummary&&storyNoticeUnavailable&&<p className="table-page__desc" role="status">{i18n.resolvedLanguage?.startsWith('bn')?'নোটিশ উৎস অনুপলব্ধ। পেমেন্ট রেকর্ড প্রভাবিত নয়।':'Payment notices are unavailable; payment records remain accessible.'}</p>}
         {storySummary&&!storyNoticeUnavailable&&!storyNotices.length&&<p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'সাম্প্রতিক পেমেন্ট বিজ্ঞপ্তি নেই।':'No recent payment notices.'}</p>}
       </section>
     </div>
+
+    </details>
   </>;
   const transactions=()=> <>
     {toolbar(t('transactions'))}
