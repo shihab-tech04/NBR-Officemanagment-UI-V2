@@ -675,7 +675,7 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button',{name:'Full banner preview'}));
     const restored=await screen.findByRole('dialog',{name:/Full banner preview/});
     expect(restored.querySelector('.cms-theme-preview__copy h3'))
-      .toHaveTextContent('Tax payments, without the confusion');
+      .toHaveTextContent('Pay and Manage Your Taxes Digitally');
     expect(restored.querySelector('.cms-theme-preview__copy h3'))
       .not.toHaveTextContent('Temporary headline not for publishing');
     expect(restored.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(2);
