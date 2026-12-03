@@ -1,11 +1,12 @@
 import type {StoryPayment} from './story1OfficeApi';
-import {getOfficePaymentItems} from './officeTransactionDetails';
+import {getOfficePaymentItems,type OfficePaymentItem} from './officeTransactionDetails';
+import {OVERVIEW_SOURCE_HEADS} from './officeOverviewSourceHeads';
 import {paymentServiceName,toStoryPaymentRow} from './story1PaymentPresentation';
 
 export type OverviewFilters={year:string;zone:string;circle:string;service:string;head:string;from:string;to:string};
 export const emptyOverviewFilters:OverviewFilters={year:'',zone:'',circle:'',service:'',head:'',from:'',to:''};
 export const NOT_RECORDED='__not_recorded__';
-export type OverviewLine={parent:StoryPayment;index:number;head:string;year:string;recipient:string;tin:string;amountMinor:number|null;allocation:boolean};
+export type OverviewLine={parent:StoryPayment;index:number;head:string;headKey:string;headCode?:string;headBn?:string;year:string;recipient:string;tin:string;amountMinor:number|null;allocation:boolean};
 export type OverviewGroup={key:string;count:number;amountMinor:number|null};
 const validTin=(v:unknown):v is string=>typeof v==='string'&&/^\d{12,13}$/.test(v);
 export const maskOverviewTin=(tin:string)=>validTin(tin)?tin.slice(0,3)+'*'.repeat(tin.length-6)+tin.slice(-3):'';
@@ -25,6 +26,34 @@ const method=(p:StoryPayment)=>text(p.details?.paymentMethod)||text(p.details?.p
 const methodNames:Record<string,string>={BKASH:'bKash',NAGAD:'Nagad',ROCKET:'Rocket',INTERNET_BANKING:'Internet banking',SONALI_E_SHEBA:'Sonali e-Sheba',BANK_BRANCH:'Bank branch',BEFTN_RTGS:'BEFTN / RTGS',VISA:'Visa',MASTERCARD:'Mastercard',NOW:'Pay online',OTC:'Bank branch'};
 export const overviewMethod=(p:StoryPayment)=>methodNames[method(p)]??method(p);
 const money=(p:StoryPayment,minor:number)=>p.status==='SIMULATED_SUCCESS'&&Number.isSafeInteger(minor)&&(p.service==='TRAVEL_TAX'?minor>=0:minor>0)?minor:null;
+const catalogueById=new Map(OVERVIEW_SOURCE_HEADS.map(h=>[h.id,h]));
+const normalizedHeadName=(v:unknown)=>text(v).replace(/\s+/g,' ').toLocaleLowerCase('en');
+function headIdentity(p:StoryPayment,item:OfficePaymentItem,index:number,itemCount:number):Pick<OverviewLine,'head'|'headKey'|'headCode'|'headBn'>{
+  const head=text(item.service)||NOT_RECORDED;
+  if(p.service==='GIFT_TAX'||p.service==='TRAVEL_TAX')return {head,headKey:'service:'+p.service};
+  const d=p.details,allocations=d?.allocations,lines=d?.lines;
+  // The shared adapter already reconciles the allocations. Use a positional ID
+  // only where the adapter preserves the one-to-one source order.
+  const a=Array.isArray(allocations)&&allocations.length===itemCount?allocations[index]:undefined;
+  const line=Array.isArray(lines)&&lines.length===itemCount?lines[index]:undefined;
+  const id=a?.headId??line?.headId;
+  const code=text(item.economicCode)||text(line?.economicCode);
+  if(typeof id==='number'&&Number.isSafeInteger(id)&&id>0){
+    const source=catalogueById.get(id);
+    // The old illustrative catalogue overlaps v11 IDs. Verify the source code
+    // (or exact source name if the code is absent) before using v11 labels.
+    const matched=source&&(code?code===source.codeEn:normalizedHeadName(head)===normalizedHeadName(source.en));
+    if(matched&&source)return {head:source.en,headKey:'v11:'+id+':'+source.codeEn,headCode:source.codeEn,...(source.bn?{headBn:source.bn}:{})};
+    // Preserve the recorded identity, not a guessed legal/source crosswalk.
+    return {head,headKey:'recorded:'+id+':'+encodeURIComponent(code)};
+  }
+  // An unidentified historical head is not silently joined to a legal identity.
+  return {head,headKey:'unidentified:'+p.service+':'+encodeURIComponent(normalizedHeadName(head))};
+}
+export function overviewHeadLabel(line:OverviewLine,language:'en'|'bn'):string{
+  const name=language==='bn'?(line.headBn||line.head):line.head;
+  return line.headCode?line.headCode+' · '+name:name;
+}
 export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
   const result:OverviewLine[]=[];
   for(const p of payments){
@@ -33,7 +62,7 @@ export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
       for(const [index,item] of items.entries()){
         // The existing verified adapter reconciles all allocation/passenger
         // amounts to the immutable parent. Travel has a parent-recorded AY.
-        result.push({parent:p,index,head:text(item.service)||NOT_RECORDED,
+        result.push({parent:p,index,...headIdentity(p,item,index,items.length),
           year:normOverviewYear(p.service==='TRAVEL_TAX'?d.assessmentYear:item.assessmentYear),
           recipient:safeOverviewName(item.taxpayer),tin:validTin(item.taxpayerTin)?item.taxpayerTin:'',
           amountMinor:money(p,item.amountMinor),allocation:true});
@@ -43,7 +72,7 @@ export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
       // A failed/unreconciled item payload must not produce an allocation amount.
       const hasItems=Boolean(d.lines?.length||d.allocations?.length||d.passengers?.length||d.receiptSnapshot?.allocationItems?.length);
       const row=toStoryPaymentRow(p);
-      result.push({parent:p,index:0,head:NOT_RECORDED,year:normOverviewYear(d.assessmentYear),
+      result.push({parent:p,index:0,head:NOT_RECORDED,headKey:NOT_RECORDED,year:normOverviewYear(d.assessmentYear),
         recipient:safeOverviewName(row.taxpayer_name),tin:!hasItems&&validTin(d.taxpayerTin)?d.taxpayerTin:'',
         amountMinor:hasItems?null:money(p,p.amountMinor),allocation:false});
     }
@@ -54,7 +83,7 @@ export function filterOverviewLines(lines:readonly OverviewLine[],f:OverviewFilt
   return lines.filter(l=>{
     const p=l.parent,d=p.details,date=overviewDate(p.createdAt);
     return (!f.year||l.year===f.year)&&(!f.zone||text(d?.taxZone)===f.zone)&&(!f.circle||text(d?.taxCircle)===f.circle)&&
-      (!f.service||recordedService(p)===f.service)&&(!f.head||l.head===f.head)&&
+      (!f.service||recordedService(p)===f.service)&&(!f.head||l.headKey===f.head)&&
       (!f.from||Boolean(date)&&date>=f.from)&&(!f.to||Boolean(date)&&date<=f.to);
   });
 }

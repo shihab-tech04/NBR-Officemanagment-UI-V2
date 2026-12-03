@@ -1,11 +1,11 @@
 import {describe,it,expect} from 'vitest';
 import type {StoryPayment} from '../story1OfficeApi';
-import {overviewLines,filterOverviewLines,emptyOverviewFilters,sumOverview,overviewParents,overviewTrend,overviewProfile,maskOverviewTin,groupOverview,NOT_RECORDED,sumOverviewParents,sumOverviewAmount,overviewAmountScope} from '../officePaymentReferenceModel';
+import {overviewLines,filterOverviewLines,emptyOverviewFilters,sumOverview,overviewParents,overviewTrend,overviewProfile,maskOverviewTin,groupOverview,NOT_RECORDED,sumOverviewParents,sumOverviewAmount,overviewAmountScope,overviewHeadLabel} from '../officePaymentReferenceModel';
 const p:StoryPayment={id:'a',service:'OTHER_TAX_PAYMENT',status:'SIMULATED_SUCCESS',amountMinor:3000,createdAt:'2026-12-02T18:00:00Z',details:{taxpayerTin:'123456789012',payerTin:'123456789012',payerMode:'SELF',assessmentYear:'2026-27',taxZone:'Zone A',taxCircle:'Circle 1',lines:[{headNameEn:'Sec. 64',amountMinor:1000},{headNameEn:'Sec. 63',amountMinor:2000}]}};
 describe('reference overview uses reconciled source data',()=>{
  it('filters allocation head, source jurisdiction and Bangladesh date without duplicating parent amount',()=>{
    const lines=overviewLines([p]);expect(lines).toHaveLength(2);expect(overviewParents(lines)).toHaveLength(1);expect(sumOverview(lines)).toBe(3000);
-   const selected=filterOverviewLines(lines,{...emptyOverviewFilters,head:'Sec. 64',year:'2026-27',zone:'Zone A',circle:'Circle 1',from:'2026-12-03',to:'2026-12-03'});
+   const selected=filterOverviewLines(lines,{...emptyOverviewFilters,head:lines[0].headKey,year:'2026-27',zone:'Zone A',circle:'Circle 1',from:'2026-12-03',to:'2026-12-03'});
    expect(selected).toHaveLength(1);expect(sumOverview(selected)).toBe(1000);expect(overviewParents(selected)).toHaveLength(1);
    expect(filterOverviewLines(lines,{...emptyOverviewFilters,circle:'Circle 2'})).toEqual([]);
    expect(overviewTrend(lines,'daily')).toEqual([{key:'2026-12-03',count:1,amountMinor:3000}]);
@@ -32,11 +32,11 @@ describe('Overview parent amounts and allocation scope',()=>{
    expect(sumOverviewParents(lines)).toBe(20293000);
    expect(groupOverview(lines,l=>l.parent.service,'parent')).toEqual([{key:p.service,count:2,amountMinor:20293000}]);
    expect(overviewTrend(lines,'daily','parent')).toEqual([{key:'2026-12-03',count:2,amountMinor:20293000}]);
-   expect(groupOverview(lines,l=>l.head).find(g=>g.key===NOT_RECORDED)?.amountMinor).toBeNull();
+   expect(groupOverview(lines,l=>l.headKey).find(g=>g.key===NOT_RECORDED)?.amountMinor).toBeNull();
  });
  it('preserves split allocation amounts under dimension filters',()=>{
    const lines=overviewLines([p]);
-   const f={...emptyOverviewFilters,head:'Sec. 64'};
+   const f={...emptyOverviewFilters,head:lines[0].headKey};
    expect(overviewAmountScope(f)).toBe('allocation');
    expect(sumOverviewAmount(filterOverviewLines(lines,f),overviewAmountScope(f))).toBe(1000);
    expect(overviewAmountScope({...emptyOverviewFilters,from:'2026-12-03',service:p.service})).toBe('parent');
@@ -48,5 +48,33 @@ describe('Overview parent amounts and allocation scope',()=>{
    expect(sumOverviewParents(overviewLines([{...p,service:'TRAVEL_TAX',amountMinor:0}]))).toBe(0);
    expect(sumOverviewParents(overviewLines([p,{...p,amountMinor:4000}]))).toBeNull();
    expect(sumOverviewParents(overviewLines([p,{...p,id:'overflow',amountMinor:Number.MAX_SAFE_INTEGER}]))).toBeNull();
+ });
+});
+
+describe('Recorded payment head identity',()=>{
+ it('keeps distinct source IDs with identical names apart and exposes the correct source codes',()=>{
+   const lines=overviewLines([{...p,details:{...p.details,lines:[
+     {headId:5,headNameEn:'Tax on undisclosed investment in flat, house,land',economicCode:'19AAAAA',amountMinor:1000},
+     {headId:6,headNameEn:'Tax on undisclosed investment in flat, house,land',economicCode:'19BBBBB',amountMinor:2000}
+   ]}}]);
+   expect(lines.map(l=>l.headKey)).toEqual(['v11:5:19AAAAA','v11:6:19BBBBB']);
+   expect(groupOverview(lines,l=>l.headKey)).toHaveLength(2);
+   expect(overviewHeadLabel(lines[0],'en')).toContain('19AAAAA');
+   expect(overviewHeadLabel(lines[1],'bn')).toContain('19BBBBB');
+   expect(sumOverview(filterOverviewLines(lines,{...emptyOverviewFilters,head:lines[1].headKey}))).toBe(2000);
+ });
+ it('groups aliases by the corroborated source ID and code, not their display strings',()=>{
+   const a={...p,id:'a',amountMinor:1000,details:{...p.details,lines:[{headId:125,headNameEn:'Tax with return',economicCode:'74',amountMinor:1000}]}};
+   const b={...a,id:'b',details:{...a.details,lines:[{...a.details.lines[0],headNameEn:'Tax with Return'}]}};
+   const lines=overviewLines([a,b]);
+   expect(groupOverview(lines,l=>l.headKey)).toEqual([{key:'v11:125:74',count:2,amountMinor:2000}]);
+   expect(overviewHeadLabel(lines[0],'en')).toContain('74');
+ });
+ it('does not translate an overlapping illustrative catalogue ID or invent a missing head code',()=>{
+   const lines=overviewLines([{...p,details:{...p.details,lines:[{headId:1,headNameEn:'Different catalogue',economicCode:'1-1141-0010-0101',amountMinor:1000},{headNameEn:'Unidentified',amountMinor:2000}]}}]);
+   expect(lines[0].headKey).toBe('recorded:1:1-1141-0010-0101');
+   expect(lines[0].headCode).toBeUndefined();
+   expect(lines[1].headKey).toContain('unidentified:');
+   expect(lines[1].headCode).toBeUndefined();
  });
 });
