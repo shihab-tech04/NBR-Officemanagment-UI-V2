@@ -148,10 +148,17 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
     return mode==='SELF'?'Own tax':mode==='OTHER'?'Facilitated tax':mode==='MIXED'?'Mixed':NOT_RECORDED;
   };
   const access=(p:StoryPayment)=>{
-    // Only explicit source access markers establish this distinction.
+    // Taxpayer bindPreviewStoryPayer and taxpay_demo_story1_submit bind the
+    // explicit payerId to a capability-backed preview profile. The existing
+    // 55-profile migration extends the same contract; this is a reporting
+    // classification, never an authorization or real-account assertion.
+    // Historical absence of payerId is not proof of guest access.
     const d=p.details as (NonNullable<StoryPayment['details']>&{accessMode?:string})|undefined;
-    const mode=d?.accessMode?.toUpperCase();
-    return mode==='SIGNED_IN'?'Signed-in':mode==='WALK_IN'?'Walk-in':NOT_RECORDED;
+    const mode=text(d?.accessMode).toUpperCase();
+    const profile=/^user(?:[1-9]|[1-4][0-9]|5[0-5])$/.test(d?.payerId??'');
+    if(mode==='WALK_IN')return profile?NOT_RECORDED:'Walk-in';
+    if(mode==='SIGNED_IN'||(!mode&&profile))return 'Signed-in';
+    return NOT_RECORDED;
   };
   const structure=(p:StoryPayment)=>{
     const rows=all.filter(r=>r.parent.id===p.id);

@@ -78,3 +78,24 @@ describe('Recorded payment head identity',()=>{
    expect(lines[1].headCode).toBeUndefined();
  });
 });
+
+describe('Payment Profile recorded access evidence',()=>{
+ it('uses the capability-bound payer identifier without assuming missing payer means walk-in',()=>{
+   const rows=overviewLines([
+     {...p,id:'known',details:{...p.details,payerId:'user1'}},
+     {...p,id:'extended',details:{...p.details,payerId:'user55'}},
+     {...p,id:'unknown',details:{...p.details,payerId:undefined}},
+     {...p,id:'invalid',details:{...p.details,payerId:'user56'}},
+   ]);
+   expect(overviewProfile(rows,rows)[1]).toEqual([{key:'Signed-in',count:2},{key:'Walk-in',count:0},{key:NOT_RECORDED,count:2}]);
+ });
+ it('honors an explicit access marker and keeps contradictory evidence unclassified',()=>{
+   const details=(payerId:string|undefined,accessMode:string)=>({...p.details,payerId,accessMode}) as NonNullable<StoryPayment['details']>;
+   const rows=overviewLines([
+     {...p,id:'guest',details:details(undefined,'WALK_IN')},
+     {...p,id:'signed',details:details(undefined,'SIGNED_IN')},
+     {...p,id:'conflict',details:details('user1','WALK_IN')},
+   ]);
+   expect(overviewProfile(rows,rows)[1]).toEqual([{key:'Signed-in',count:1},{key:'Walk-in',count:1},{key:NOT_RECORDED,count:1}]);
+ });
+});
