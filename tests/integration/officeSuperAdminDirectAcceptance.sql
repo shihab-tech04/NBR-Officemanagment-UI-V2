@@ -1,5 +1,14 @@
 -- Loopback fixture only. No actual login or production user/record modifications.
 BEGIN;
+-- Mirror the existing Office project-origin setting inside this disposable rollback.
+-- Production already has this singleton; the clean migration-chain fixture does not.
+CREATE SCHEMA IF NOT EXISTS payment_sync;
+CREATE TABLE IF NOT EXISTS payment_sync.settings(
+  singleton boolean PRIMARY KEY DEFAULT true CHECK(singleton),
+  origin text NOT NULL CHECK(origin IN ('TAXPAY_SQL','OFFICE_SQL'))
+);
+INSERT INTO payment_sync.settings(singleton,origin) VALUES(true,'OFFICE_SQL')
+ON CONFLICT(singleton) DO UPDATE SET origin=EXCLUDED.origin;
 INSERT INTO auth.users(id,email,email_confirmed_at,is_anonymous)
 VALUES('a05f8fc6-a134-4a43-9b94-54881d858783'::uuid,'shihabshajib01@gmail.com',now(),false);
 INSERT INTO payment_sync.correction_mirrors(inquiry_id,source_event_id,payload_fingerprint,source_revision,inquiry_payload)
