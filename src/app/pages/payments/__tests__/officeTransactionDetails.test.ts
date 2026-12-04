@@ -194,3 +194,24 @@ describe('Canonical combined certificate allocation prerequisite',()=>{
     expect(getOfficePaymentItems({...payment,details:{...details,receiptSnapshot:undefined}})).toEqual([]);
   });
 });
+
+describe('historical Return accounting lines in taka',()=>{
+  const head={headId:125,headNameEn:'Tax with return',economicCode:'74',totalAmount:600};
+  const record:StoryPayment={...transaction,service:'TAX_WITH_RETURN',amountMinor:60000,details:{
+    taxpayerTin:'123456789012',taxpayerName:'Test taxpayer',assessmentYear:'2026-27',
+    lines:[head],receiptSnapshot:{paymentCategory:'TAX_WITH_RETURN',totalAmount:600,items:[head]}
+  }};
+  it.each([600,800,700,200000])('reconciles historical source amount %s',taka=>{
+    const h={...head,totalAmount:taka};
+    const details={...record.details!,lines:[h],receiptSnapshot:{...record.details!.receiptSnapshot!,totalAmount:taka,items:[h]}};
+    const p={...record,amountMinor:taka*100,details};
+    expect(getOfficePaymentItems(p)).toEqual([{taxpayer:'Test taxpayer',taxpayerTin:'123456789012',service:'Tax with return',assessmentYear:'2026-27',amountMinor:taka*100,economicCode:'74'}]);
+    expect(getOfficePaymentItems(p,{taxpayerTin:'234567890123'})).toEqual([]);
+  });
+  it('rejects mismatched receipt, parent, fractional taka and missing receipt',()=>{
+    expect(getOfficePaymentItems({...record,amountMinor:60001})).toEqual([]);
+    expect(getOfficePaymentItems({...record,details:{...record.details!,receiptSnapshot:undefined}})).toEqual([]);
+    expect(getOfficePaymentItems({...record,details:{...record.details!,lines:[{...head,totalAmount:600.001}]}})).toEqual([]);
+    expect(getOfficePaymentItems({...record,details:{...record.details!,receiptSnapshot:{...record.details!.receiptSnapshot!,items:[{...head,economicCode:'wrong'}]}}})).toEqual([]);
+  });
+});

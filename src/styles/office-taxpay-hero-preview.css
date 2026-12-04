@@ -1,47 +1,43 @@
-/* Office CMS preview mirrors the already-shipped Taxpayer boxed hero.
- * Keep this scoped to the preview; never alter Office design-system buttons,
- * published banner content, or the Taxpayer production application. */
-.cms-theme-preview[data-preview-action-count="3"] .cms-theme-preview__slogan {
-  display:block;
-  margin:0 0 .35rem;
-  font-family:Poppins,'Noto Sans Bengali',sans-serif;
-  font-size:clamp(.85rem,1.35vw,1.1rem);
-  font-weight:700;
-  line-height:1.45;
-  letter-spacing:0;
-  color:#244b7b;
-  overflow-wrap:anywhere;
+/* Office-only preview of the authoritative Taxpayer Home 2 slider.
+ * Keep the current publication, crop, and palette contracts unchanged. */
+.cms-theme-preview[data-preview-action-count="2"] {
+  --preview-copy-width:min(500px,68%);
+  --preview-copy-start:36px;
+  --preview-copy-end:24px;
+  --preview-body-max:360px;
+  --preview-text-edge:calc(min(calc(var(--preview-copy-width) - var(--preview-copy-end)),calc(var(--preview-copy-start) + var(--preview-body-max))) + 4px);
+  height:340px;border-radius:24px;border-color:var(--preview-outline);
 }
-.cms-theme-preview[data-fixed-left="true"][data-preview-action-count="3"] .cms-theme-preview__actions {
-  display:grid;
-  grid-template-columns:repeat(3,minmax(0,1fr));
-  gap:8px;
-  width:100%;
-  align-items:stretch;
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__copy {
+  width:var(--preview-copy-width);min-height:340px;
+  padding:28px var(--preview-copy-end) 28px var(--preview-copy-start);
 }
-.cms-theme-preview[data-preview-action-count="3"] .cms-theme-preview__actions span {
-  min-width:0;
-  min-height:44px;
-  padding:7px 9px;
-  line-height:1.3;
-  font-size:clamp(.76rem,.95vw,.875rem);
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__copy h3 {
+  margin:0;max-width:none;font-size:36px;line-height:1.1;overflow-wrap:anywhere;
 }
-.cms-theme-preview[data-preview-action-count="3"] .cms-theme-preview__gift {
-  background:#fff;
-  border:1px solid #c7d8ee;
-  border-radius:9px;
-  color:#234d82;
-  font-weight:700;
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__copy p {
+  margin:12px 0 0;max-width:var(--preview-body-max);font-size:14.5px;line-height:1.6;overflow-wrap:anywhere;
 }
-.cms-theme-preview--mobile[data-preview-action-count="3"] .cms-theme-preview__slogan {
-  font-size:.85rem;
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__media {position:absolute;inset:0;width:100%;height:100%;}
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__media img {position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:right center;}
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__media::after {
+  background:linear-gradient(to right,var(--preview-bg) 0%,var(--preview-bg) var(--preview-text-edge),color-mix(in srgb,var(--preview-bg) 92%,transparent) calc(var(--preview-text-edge) + 4%),color-mix(in srgb,var(--preview-bg) 50%,transparent) calc(var(--preview-text-edge) + 11%),transparent calc(var(--preview-text-edge) + 18%));
 }
-.cms-theme-preview--mobile[data-fixed-left="true"][data-preview-action-count="3"] .cms-theme-preview__actions {
-  grid-template-columns:repeat(2,minmax(0,1fr));
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__actions {
+  display:flex;flex-wrap:wrap;gap:10px;margin-top:24px;width:auto;max-width:100%;
 }
-.cms-theme-preview--mobile[data-preview-action-count="3"] .cms-theme-preview__gift {
-  grid-column:1 / -1;
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__actions span {
+  width:auto;min-width:0;min-height:48px;padding:8px 24px;border-radius:12px;font-size:14.5px;font-weight:600;line-height:1.35;overflow-wrap:anywhere;gap:8px;
 }
-.cms-theme-preview--mobile[data-preview-action-count="3"] .cms-theme-preview__copy {
-  min-height:198px;
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__primary {background:#2f55a4;border:1px solid transparent;box-shadow:0 12px 24px -12px rgba(47,85,164,.85);}
+.cms-theme-preview[data-preview-action-count="2"] .cms-theme-preview__outline {color:var(--preview-outline);background:rgb(255 255 255 / 80%);border:1px solid var(--preview-outline);}
+.cms-theme-preview--mobile[data-preview-action-count="2"] {display:block;height:auto;min-height:392px;width:min(100%,390px);}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__copy {
+  width:100%;height:auto;min-height:392px;padding:20px 12px 12px;align-items:stretch;justify-content:flex-start;text-align:left;
 }
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__copy h3 {font-size:26px;line-height:1.12;margin-inline:8px;}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__copy p {font-size:13px;line-height:1.55;margin:8px 8px 0;max-width:none;}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__media img {inset:auto 0 0;height:74%;object-fit:contain;object-position:center bottom;}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__media::after {background:linear-gradient(to bottom,var(--preview-bg) 0%,var(--preview-bg) 34%,color-mix(in srgb,var(--preview-bg) 92%,transparent) 42%,color-mix(in srgb,var(--preview-bg) 62%,transparent) 50%,transparent 65%);}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__actions {display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:6px;margin-top:auto;padding:6px;border-radius:18px;background:rgb(255 255 255 / 75%);box-shadow:0 10px 30px -12px rgba(74,61,16,.45);backdrop-filter:blur(8px);}
+.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__actions span {min-height:44px;padding:6px;font-size:14px;border-radius:13px;gap:6px;}

@@ -11,6 +11,7 @@ on:
       - 'tests/integration/officeAuthorization30AccountMirror.sql'
       - 'tests/integration/story1ApprovedFixtureRead.sql'
       - 'tests/integration/officeCorrectionReview.sql'
+      - 'tests/integration/officeSuperAdminDirectAcceptance.sql'
       - 'tests/integration/officeReturnCombinedMirror.sql'
       - 'tests/integration/officePayAgainLineage.sql'
       - '.github/workflows/story1-office-ci.yml'
@@ -79,8 +80,8 @@ jobs:
         run: psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeAuthorization30AccountMirror.sql
       - name: Verify approved fixture visibility and Travel Tax masking (rolled back)
         run: psql -X -v ON_ERROR_STOP=1 -f tests/integration/story1ApprovedFixtureRead.sql
-      - name: Verify TaxPay correction intake, Office roles, decision outbox and readback
-        run: psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeCorrectionReview.sql
+      - name: Verify direct Super Admin correction decision, acknowledgment and readback
+        run: psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeSuperAdminDirectAcceptance.sql
       - name: Verify Return-only combined 30KB Office mirror, retry and legacy limits (rolled back)
         run: psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeReturnCombinedMirror.sql
       - name: Verify M04 exclusive Return source receipt and Office certificate mirror (rolled back)

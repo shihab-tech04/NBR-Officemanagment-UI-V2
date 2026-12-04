@@ -29,6 +29,7 @@ import {OfficeConsolidatedTaxpayerLedger} from './OfficeConsolidatedTaxpayerLedg
 import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJourneyEvidence';
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
+import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
@@ -655,7 +656,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   };
   const toolbar=(label:string,action?:()=>void)=> (
     <header className="table-page__header payment-module__header">
-      <div><h1 className="table-page__title">{label}</h1><p className="table-page__desc">{t(`description_${current.replace(/-/g,'_')}`)}</p></div>
+      <div><h1 className="table-page__title">{label}</h1>{current!=='overview'&&<p className="table-page__desc">{t(`description_${current.replace(/-/g,'_')}`)}</p>}</div>
       <div className="table-page__actions">
         {action && <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--primary" onClick={action}><FilePlus2 size={14} aria-hidden="true"/>{t('addNew')}</button>}
         {(['overview','taxpayer-360','analytics'].includes(current)) && <button type="button" className="table-page__kpi-toggle" aria-expanded={kpiOpen} aria-controls="kpi-section-panel" onClick={()=>setKpiOpen(v=>!v)}>{kpiOpen?<ChevronUp size={14}/>:<ChevronDown size={14}/>} {kpiOpen?t('hideSummary'):t('showSummary')}</button>}
@@ -664,34 +665,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   );
   const overview=()=> <>
     {toolbar(t('overview'))}
-    <div className="payment-module__year-control">{yearSelect}</div>
-    {storySummary?.amountMinor===null&&<p role="alert" className="table-page__desc">{i18n.resolvedLanguage==='bn'?'পেমেন্টের পরিমাণ যাচাই করা যায়নি।':'Could not verify the payment amounts.'}</p>}
-    {showKpis([
-      kpi(i18n.resolvedLanguage==='bn'?'পেমেন্ট রেকর্ড':'Payment records',storySummary?displayNumber(storySummary.count):'—',CreditCard),
-      kpi(i18n.resolvedLanguage==='bn'?'মোট নথিভুক্ত পরিমাণ':'Total recorded amount',!storySummary||storySummary.amountMinor===null?'—':displayMoney(storySummary.amountMinor/100),Wallet),
-      kpi(i18n.resolvedLanguage==='bn'?'সেবার ধরন':'Service categories',storySummary?displayNumber(storySummary.services):'—',BarChart3),
-      kpi(i18n.resolvedLanguage==='bn'?'ইন-অ্যাপ বিজ্ঞপ্তি':'In-app payment notices',storySummary&&!storyNoticeUnavailable?displayNumber(storySummary.notificationCount):'—',Users),
-      kpi(i18n.resolvedLanguage==='bn'?'সর্বশেষ রেকর্ড':'Latest record',storySummary?.latestDate?displayEventDate(storySummary.latestDate):'—',Clock3),
-    ])}
-    <OfficePaymentDashboardInsights
-      payments={storySummary?storyPayments:[]} year={scopeYear}
-      loading={storyLoading} error={storyError}
-      onRetry={()=>setStoryRefreshKey(value=>value+1)}
-      language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'}
-      formatCount={displayNumber} formatDate={displayEventDate}
-      onOpenPayment={row=>view(row,t('transactions'))}
-      onViewTransactions={()=>goto('transactions')}
-      onSelectYear={setScopeYear}/>
-    <div className="payment-module__summary-grid">
-      <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('attention')}</h2><SecondaryButton size="sm" onClick={()=>goto('corrections')}>{t('viewQueue')}</SecondaryButton></div>
-        <p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'পেমেন্টস > ট্রানজ্যাকশনস-এ পেমেন্ট রেকর্ড দেখুন। কর্মকর্তার অনুমোদন এখনো চালু নেই।':'View payment records under Payments > Transactions. Officer approvals are not available yet.'}</p>
-      </section>
-      <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('recentAudit')}</h2><SecondaryButton size="sm" onClick={()=>navigate('/audit/audit-trail')}>{t('centralAudit')}</SecondaryButton></div>
-        {storySummary&&storyNotices.slice(0,4).map(n=><button className="payment-module__record-link" key={`story-${n.id}`} type="button" onClick={()=>{setPaymentDataset('connected');goto('transactions');}}><strong>{t('payments')}</strong><p>{displayEventDate(n.createdAt)} · {n.paymentId}</p></button>)}
-        {storySummary&&storyNoticeUnavailable&&<p className="table-page__desc" role="status">{i18n.resolvedLanguage?.startsWith('bn')?'নোটিশ উৎস অনুপলব্ধ। পেমেন্ট রেকর্ড প্রভাবিত নয়।':'Payment notices are unavailable; payment records remain accessible.'}</p>}
-        {storySummary&&!storyNoticeUnavailable&&!storyNotices.length&&<p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'সাম্প্রতিক পেমেন্ট বিজ্ঞপ্তি নেই।':'No recent payment notices.'}</p>}
-      </section>
-    </div>
+    <OfficePaymentReferenceOverview payments={storyPayments} year={scopeYear} onSelectYear={setScopeYear}
+      language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} loading={storyLoading} error={storyError}
+      showSummary={kpiOpen} formatCount={displayNumber} formatDate={displayEventDate}
+      onOpenPayment={row=>view(row,t('transactions'))} onViewTransactions={()=>goto('transactions')}
+      onViewCorrections={()=>goto('corrections')} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
+
   </>;
   const transactions=()=> <>
     {toolbar(t('transactions'))}
@@ -887,7 +866,22 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         {analyticsSnapshot?.services.map(([name,count],index)=><div className="payment-module__metric" key={name}><label htmlFor={`pay-service-${index}`}>{name}</label><progress id={`pay-service-${index}`} value={count} max={analyticsSnapshot.total||1}/><p>{displayNumber(count)}</p></div>)}
         {analyticsSnapshot&&analyticsSnapshot.services.length===0&&<p className="table-page__desc">{t('noRecords')}</p>}
       </section>
-    </div> : <section className="card payment-module__card payment-module__empty"><h2>{t('monitoring')}</h2><p>{t('noRecords')}</p></section>}
+    </div> : <>
+      <OfficePaymentDashboardInsights payments={storyPayments} year={scopeYear} language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} formatCount={displayNumber} formatDate={displayEventDate} onOpenPayment={row=>view(row,t('transactions'))} onViewTransactions={()=>goto('transactions')} onSelectYear={setScopeYear} loading={storyLoading} error={storyError} onRetry={()=>setStoryRefreshKey(value=>value+1)} evidenceOnly/>
+    <section aria-label={i18n.resolvedLanguage?.startsWith('bn')?'সাম্প্রতিক বিজ্ঞপ্তি ও পরবর্তী কার্যক্রম':'Recent notices and further actions'}>
+    <div className="payment-module__summary-grid">
+      <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('attention')}</h2><SecondaryButton size="sm" onClick={()=>goto('corrections')}>{t('viewQueue')}</SecondaryButton></div>
+        <p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'পেমেন্টস > ট্রানজ্যাকশনস-এ পেমেন্ট রেকর্ড দেখুন। কর্মকর্তার অনুমোদন এখনো চালু নেই।':'View payment records under Payments > Transactions. Officer approvals are not available yet.'}</p>
+      </section>
+      <section className="card payment-module__card"><div className="payment-module__section-top"><h2>{t('recentAudit')}</h2><SecondaryButton size="sm" onClick={()=>navigate('/audit/audit-trail')}>{t('centralAudit')}</SecondaryButton></div>
+        {storySummary&&storyNotices.slice(0,4).map(n=><button className="payment-module__record-link" key={`story-${n.id}`} type="button" onClick={()=>{setPaymentDataset('connected');goto('transactions');}}><strong>{t('payments')}</strong><p>{displayEventDate(n.createdAt)}</p></button>)}
+        {storySummary&&storyNoticeUnavailable&&<p className="table-page__desc" role="status">{i18n.resolvedLanguage?.startsWith('bn')?'নোটিশ উৎস অনুপলব্ধ। পেমেন্ট রেকর্ড প্রভাবিত নয়।':'Payment notices are unavailable; payment records remain accessible.'}</p>}
+        {storySummary&&!storyNoticeUnavailable&&!storyNotices.length&&<p className="table-page__desc">{i18n.resolvedLanguage==='bn'?'সাম্প্রতিক পেমেন্ট বিজ্ঞপ্তি নেই।':'No recent payment notices.'}</p>}
+      </section>
+    </div>
+
+    </section>
+    </>}
   </>;
 
   return <div className="table-page payment-module" data-testid={`payment-${current}`}>
