@@ -11,6 +11,7 @@ on:
       - 'tests/integration/officeAuthorization30AccountMirror.sql'
       - 'tests/integration/story1ApprovedFixtureRead.sql'
       - 'tests/integration/officeCorrectionReview.sql'
+      - 'tests/integration/officeSuperAdminDirectCandidate.sql'
       - 'tests/integration/officeSuperAdminDirectAcceptance.sql'
       - 'tests/integration/officeReturnCombinedMirror.sql'
       - 'tests/integration/officePayAgainLineage.sql'
