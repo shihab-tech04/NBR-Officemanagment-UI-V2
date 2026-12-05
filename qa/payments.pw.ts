@@ -799,13 +799,31 @@ test('Office taxpayer registration UI clears identity on account switch and refr
  await expect(page.getByText('Loading taxpayer profiles…')).toBeVisible();
  await expect(heading).not.toHaveText('Taxpayer A verified profile');
  // Keep the record selection aligned with the new session's selected TIN;
- // stale A must stay cleared while the B profile is still in flight.
- const selectedB=page.waitForRequest(request=>
-   request.url().includes('/functions/v1/taxpay-office-registration-profiles')&&
-   request.headers().authorization==='Bearer '+tokenB);
- await page.goto('/payments/taxpayer-360/'+tinB);
- await selectedB;
- await expect(page.getByText('Loading taxpayer profiles…')).toBeVisible();
+ // stale A must stay cleared while the B profile request remains in flight.
+ await page.evaluate(tin=>{
+   window.history.pushState({},'',`/payments/taxpayer-360/${encodeURIComponent(tin)}`);
+   window.dispatchEvent(new PopStateEvent('popstate'));
+ },tinB);
+ await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tinB+'
+ holdB=false;
+ releaseB();
+ await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
+
+ // Focus refresh picks up a source-side registration update instead of retaining stale data.
+ bName='Taxpayer B updated from another device';
+ bRevision=2;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await expect(heading).toHaveText('Taxpayer B updated from another device',{timeout:20000});
+
+ await page.evaluate(async()=>{
+   const {getOfficeCmsAuthClient}=await import('/src/app/services/officeCmsBridge.ts');
+   await getOfficeCmsAuthClient().auth.signOut({scope:'local'});
+ });
+ await expect(page.getByText('Sign in to Office to view taxpayer profiles.')).toBeVisible({timeout:10000});
+ await expect(heading).not.toHaveText('Taxpayer B updated from another device');
+});
+));
+ await expect(heading).toHaveText('—');
  holdB=false;
  releaseB();
  await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
