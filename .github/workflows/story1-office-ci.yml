@@ -28,6 +28,8 @@ jobs:
       - uses: actions/setup-node@v4
         with: {node-version: '22', cache: npm}
       - run: npm ci --no-audit --no-fund
+      - name: Verify owner-scoped registration cache transitions and cancellation
+        run: npx vitest run src/app/pages/payments/__tests__/officeTaxpayerRegistrationContract.test.ts src/app/pages/payments/__tests__/officeTaxpayerRegistrationCache.test.ts
       - name: Confirm Office mirror requires Taxpayer proof before network or SQL
         run: node tests/integration/officeStoryMirrorProofHttp.mjs
       - run: npm run build

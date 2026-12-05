@@ -34,7 +34,8 @@ import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
 import { OfficeTaxpayer360Activity, OfficeTaxpayer360Notices } from './OfficeTaxpayer360Activity';
-import {getOfficeTaxpayerRegistrations,getOfficePreviewTaxpayers,REGISTRATION_FIELDS,type OfficePreviewTaxpayer,type TaxpayerRegistrationProfile,type RegistrationField} from './officeTaxpayerRegistrationProfiles';
+import {getOfficePreviewTaxpayers,REGISTRATION_FIELDS,type OfficePreviewTaxpayer,type TaxpayerRegistrationProfile,type RegistrationField} from './officeTaxpayerRegistrationProfiles';
+import {useOfficeTaxpayerRegistrationCache} from './officeTaxpayerRegistrationCache';
 import {OfficeTaxpayerRegistrationDetails} from './OfficeTaxpayerRegistrationDetails';
 import {resolveVerifiedOfficeLedgerTin} from './officeVerifiedLedgerIdentity';
 import { linkedTaxpayerCorrections } from './officeTaxpayerCorrections';
@@ -222,37 +223,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     document.addEventListener('visibilitychange',onVisible);
     return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
   },[current]);
-  const [registrationProfiles,setRegistrationProfiles] = useState<TaxpayerRegistrationProfile[]>([]);
-  const [registrationLoading,setRegistrationLoading] = useState(false);
-  const [registrationError,setRegistrationError] = useState('');
-  useEffect(()=>{
-    if(current!=='taxpayer-360'){setRegistrationProfiles([]);setRegistrationError('');return;}
-    let active=true,inFlight=false;
-    setRegistrationLoading(true);setRegistrationProfiles([]);setRegistrationError('');
-    const refresh=async()=>{
-      if(!active||inFlight||document.visibilityState==='hidden')return;
-      inFlight=true;
-      try{
-        const items=await getOfficeTaxpayerRegistrations();
-        if(active){setRegistrationProfiles(items);setRegistrationError('');}
-      }catch(error){
-        if(active){
-          setRegistrationProfiles([]);
-          setRegistrationError(error instanceof Error?error.message:'Profile source unavailable');
-        }
-      }finally{
-        inFlight=false;
-        if(active)setRegistrationLoading(false);
-      }
-    };
-    const onFocus=()=>{void refresh();};
-    const onVisible=()=>{if(document.visibilityState==='visible')void refresh();};
-    void refresh();
-    const timer=window.setInterval(()=>{void refresh();},30000);
-    window.addEventListener('focus',onFocus);
-    document.addEventListener('visibilitychange',onVisible);
-    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
-  },[current]);
+  const {profiles:registrationProfiles,loading:registrationLoading,error:registrationError}=
+    useOfficeTaxpayerRegistrationCache(current==='taxpayer-360');
   const [analyticsTab,setAnalyticsTab] = useState('insights');
   const [details,setDetails] = useState<Details>(null);
   const [paymentLinkUnavailable,setPaymentLinkUnavailable]=useState(false);

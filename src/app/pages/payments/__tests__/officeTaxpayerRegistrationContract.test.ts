@@ -34,6 +34,14 @@ describe('Office canonical TaxPay SQL record validation',()=>{
    expect(options?.cache).toBe('no-store');
    expect((options?.headers as Record<string,string>).Authorization).toBe('Bearer office-token');
  });
+ it('passes cache invalidation cancellation to both allowlisted source reads',async()=>{
+   const row=valid();respond([row]);
+   const controller=new AbortController();
+   await getOfficeTaxpayerRegistrations(controller.signal);
+   const calls=vi.mocked(globalThis.fetch).mock.calls;
+   expect(calls).toHaveLength(2);
+   expect(calls.every(([,options])=>options?.signal===controller.signal)).toBe(true);
+ });
  it.each([
   ['missing source field',(r:ReturnType<typeof valid>)=>{delete (r.profile as Record<string,unknown>).taxesRange;}],
   ['extra mismatched field',(r:ReturnType<typeof valid>)=>{(r.profile as Record<string,unknown>).unexpected='x';}],

@@ -53,11 +53,12 @@ async function verifiedSession():Promise<{access:string;ownerUid:string}>{
  return {access:session.session.access_token,ownerUid:data.user.id};
 }
 /** The Office UI never copies taxpayer profile data to its own database. */
-export async function getOfficeTaxpayerRegistrations():Promise<TaxpayerRegistrationProfile[]>{
+export async function getOfficeTaxpayerRegistrations(signal?:AbortSignal):Promise<TaxpayerRegistrationProfile[]>{
  const initial=await verifiedSession();
  const lanes=await Promise.all(REGISTRATION_SOURCES.map(async source=>{
    const response=await fetch(source.url+'/functions/v1/taxpay-office-registration-profiles',{
-     cache:'no-store',headers:{Authorization:'Bearer '+initial.access,apikey:source.key,Accept:'application/json'}
+     cache:'no-store',headers:{Authorization:'Bearer '+initial.access,apikey:source.key,Accept:'application/json'},
+     ...(signal?{signal}:{})
    });
    const body=await response.json().catch(()=>null) as {success?:boolean;sourceProject?:unknown;profiles?:unknown[]}|null;
    if(!response.ok||body?.success!==true||body.sourceProject!==source.sourceProject||!Array.isArray(body.profiles))
