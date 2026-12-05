@@ -2,8 +2,15 @@ import {getAuditSqlClient,isSharedAuditMode} from '../audit/auditSharedSql';
 import {getOfficeCmsAuthClient} from '../../services/officeCmsBridge';
 
 const PRIMARY_TAXPAYER_URL='https://gmuhitmaynfhipcvbvkh.supabase.co';
-const ENDPOINT=PRIMARY_TAXPAYER_URL+'/functions/v1/taxpay-office-registration-profiles';
 const PUBLISHABLE_KEY='sb_publishable_svqqJLfKtBQNuUqCqOZSqQ_r3TDoYCk';
+// Same allowlisted Original project and public key as the existing Office CMS
+// integration. No service credentials enter the client.
+const REGISTRATION_SOURCES=[
+ {sourceProject:'original',url:'https://eyqhoavnitkrajvyqvxn.supabase.co',key:'sb_publishable_ZRyWCWCOWBmsg7b9qTseUg_CFlhl3Id'},
+ {sourceProject:'v2',url:PRIMARY_TAXPAYER_URL,key:PUBLISHABLE_KEY}
+] as const;
+type RegistrationSource=typeof REGISTRATION_SOURCES[number]['sourceProject'];
+type SourceRegistrationVersion={sourceProject:RegistrationSource;revision:number;updatedAt:string};
 export const REGISTRATION_FIELDS=[
   'tin','taxpayerName','taxpayerStatus','tinType','tinSubtype','registeredOn',
   'userType','localTaxpayer','previousTin','taxesCircle','taxesZone','taxesRange',
@@ -14,6 +21,7 @@ export const REGISTRATION_FIELDS=[
 export type RegistrationField=typeof REGISTRATION_FIELDS[number];
 export type TaxpayerRegistrationProfile={
   accountId:string;tin:string;revision:number;updatedAt:string;
+  sourceRecords?:readonly SourceRegistrationVersion[];
   profile:Record<RegistrationField,string|null> & {source:string;sourceUpdatedAt:string};
 };
 function check(value:unknown):TaxpayerRegistrationProfile{
@@ -47,16 +55,37 @@ async function verifiedSession():Promise<{access:string;ownerUid:string}>{
 /** The Office UI never copies taxpayer profile data to its own database. */
 export async function getOfficeTaxpayerRegistrations():Promise<TaxpayerRegistrationProfile[]>{
  const initial=await verifiedSession();
- const response=await fetch(ENDPOINT,{cache:'no-store',headers:{
-   Authorization:'Bearer '+initial.access,apikey:PUBLISHABLE_KEY,Accept:'application/json'
- }});
- const body=await response.json().catch(()=>null) as {success?:boolean;profiles?:unknown[]}|null;
- if(!response.ok||body?.success!==true||!Array.isArray(body.profiles))
-   throw Error('Taxpayer V2 registration records are unavailable to this Office account.');
- const profiles=body.profiles.map(check);
- if(new Set(profiles.map(row=>row.accountId)).size!==profiles.length ||
-    new Set(profiles.map(row=>row.tin)).size!==profiles.length)
-   throw Error('Taxpayer registration identity conflict');
+ const lanes=await Promise.all(REGISTRATION_SOURCES.map(async source=>{
+   const response=await fetch(source.url+'/functions/v1/taxpay-office-registration-profiles',{
+     cache:'no-store',headers:{Authorization:'Bearer '+initial.access,apikey:source.key,Accept:'application/json'}
+   });
+   const body=await response.json().catch(()=>null) as {success?:boolean;sourceProject?:unknown;profiles?:unknown[]}|null;
+   if(!response.ok||body?.success!==true||body.sourceProject!==source.sourceProject||!Array.isArray(body.profiles))
+     throw Error('Taxpayer registration source unavailable or mismatched.');
+   const profiles=body.profiles.map(check);
+   if(new Set(profiles.map(row=>row.accountId)).size!==profiles.length||
+      new Set(profiles.map(row=>row.tin)).size!==profiles.length)
+     throw Error('Taxpayer registration identity conflict');
+   return {sourceProject:source.sourceProject,profiles};
+ }));
+ // Source-local revision counters are independent. Only collapse an exact
+ // account+TIN+profile match, never a TIN-only or newer-timestamp match.
+ const byAccount=new Map<string,TaxpayerRegistrationProfile>();
+ const accountsByTin=new Map<string,string>();
+ for(const lane of lanes)for(const row of lane.profiles){
+   const prior=byAccount.get(row.accountId);
+   const priorAccount=accountsByTin.get(row.tin);
+   const version={sourceProject:lane.sourceProject,revision:row.revision,updatedAt:row.updatedAt};
+   if((priorAccount!==undefined&&priorAccount!==row.accountId)||
+      (prior&&(prior.tin!==row.tin||
+        ([ ...REGISTRATION_FIELDS,'source','sourceUpdatedAt'] as const).some(field=>prior.profile[field]!==row.profile[field]))))
+     throw Error('Taxpayer registration identity conflict');
+   // The display record retains the approved Replacement projection where
+   // identical; retain both source version records instead of rewriting history.
+   byAccount.set(row.accountId,{...row,sourceRecords:[...(prior?.sourceRecords??[]),version]});
+   accountsByTin.set(row.tin,row.accountId);
+ }
+ const profiles=[...byAccount.values()].sort((a,b)=>a.accountId.localeCompare(b.accountId));
  // Do not expose the completed privileged read to a different or signed-out Office session.
  // Token rotation for the same authenticated owner is allowed.
  const current=await verifiedSession();
