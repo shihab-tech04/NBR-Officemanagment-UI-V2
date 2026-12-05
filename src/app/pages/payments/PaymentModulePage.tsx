@@ -444,8 +444,11 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     };
   });
   const selectedPreview=previewAccounts.find(item=>item.sampleTin===selectedTin);
-  const registrationProfile=registrationProfiles.find(p=>selectedPreview
+  const cachedRegistrationProfile=registrationProfiles.find(p=>selectedPreview
     ?p.accountId===selectedPreview.accountId:p.tin===selectedTin);
+  // Never render a privileged cached identity, ledger binding or correction
+  // history while the source read is pending or the Office session/source failed.
+  const registrationProfile=registrationLoading||registrationError?undefined:cachedRegistrationProfile;
   // Preview identifiers are fictional and cannot scope SQL reads. The ledger
   // accepts only the canonical TIN from a source-verified registration profile
   // bound to this selected preview account (or exact direct TIN selection).
