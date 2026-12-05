@@ -17,6 +17,7 @@ type Command = {
   officerRole: string; reason: string | null; expectedReviewState: string;
   occurredAt: string; commandType?: 'CORRECTION_REVIEW' | 'OFFICE_CORRECTION_INITIATED';
   sourceProject?: 'v2'|'original'; simulationOnly?: boolean;
+  caseKind?: 'CORRECTION_REVIEW'|'UNSOLICITED_PAYMENT_REPORT';
   sourcePaymentId?:string; typedCorrection?:Record<string,unknown>;
 };
 type Claimed = { claimToken: string; command: Command };
@@ -81,6 +82,8 @@ async function dispatch(client: Client, config: Config, key: CryptoKey) {
     let failure: string | null = null;
     let taxpayReviewState: string | null = null;
     let typedApplied: Record<string,unknown>|null = null;
+    let directApplied: Record<string,unknown>|null = null;
+    const directApproval=item.command.commandType==='CORRECTION_REVIEW'&&item.command.caseKind==='CORRECTION_REVIEW'&&item.command.officerRole==='SUPER_ADMIN'&&item.command.action==='APPROVE';
     const typedInitiation=item.command.commandType==='OFFICE_CORRECTION_INITIATED'&&item.command.typedCorrection!==undefined;
     try {
       if (item.command.origin !== 'OFFICE_SQL') throw new Error('Unexpected origin');
@@ -141,6 +144,10 @@ async function dispatch(client: Client, config: Config, key: CryptoKey) {
         throw new Error('TaxPay did not return correction review readback');
       if (item.command.commandType === 'CORRECTION_REVIEW')
         taxpayReviewState = result.reviewState!;
+      if(directApproval){
+        if(result.reviewState!=='APPROVED')throw Error('Direct source approval state mismatch');
+        directApplied=result.appliedCorrection??null;
+      }
       if(typedInitiation){
         const c=item.command.typedCorrection!,a=result.appliedCorrection;
         if(result.ownerLinked!==true||result.reviewState!=='APPROVED'||!a||a.paymentId!==item.command.sourcePaymentId||a.allocationIndex!==c.allocationIndex||a.allocationId!==c.allocationId||a.assessmentYear!==c.proposedAY||a.circle!==c.proposedCircle||a.headCode!==c.proposedHeadCode||a.sourceProject!=='v2'||a.decisionMessageId!==item.command.messageId)
@@ -151,7 +158,20 @@ async function dispatch(client: Client, config: Config, key: CryptoKey) {
     } catch (error) {
       failure = error instanceof Error ? error.message : 'Delivery failed';
     }
-    if (item.command.commandType === 'CORRECTION_REVIEW') {
+    if(directApproval&&success){
+      try{
+        await rpc<boolean>(client,'payment_v1_internal_ack_direct_correction',{
+          p_message_id:item.command.messageId,p_claim_token:item.claimToken,p_applied_correction:directApplied,
+        });
+      }catch(error){
+        // The atomic SQL ACK validates the exact source projection before
+        // marking delivery final. A rejected projection remains retryable.
+        success=false;failure=error instanceof Error?error.message:'Direct approval readback failed';
+        await rpc<boolean>(client,'payment_v1_internal_ack_correction_command',{
+          p_message_id:item.command.messageId,p_claim_token:item.claimToken,p_success:false,p_review_state:null,p_error:failure,
+        });
+      }
+    }else if (item.command.commandType === 'CORRECTION_REVIEW') {
       await rpc<boolean>(client, 'payment_v1_internal_ack_correction_command', {
         p_message_id: item.command.messageId, p_claim_token: item.claimToken,
         p_success: success, p_review_state: success ? taxpayReviewState : null, p_error: failure,

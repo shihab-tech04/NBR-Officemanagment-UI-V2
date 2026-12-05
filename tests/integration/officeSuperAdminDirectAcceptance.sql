@@ -144,4 +144,51 @@ BEGIN
  IF has_function_privilege('anon','public.payment_v1_correction_officer_action(uuid,text,text,uuid)','execute') OR has_function_privilege('authenticated','public.payment_v1_internal_ack_correction_command(uuid,uuid,boolean,text,text)','execute') THEN RAISE EXCEPTION 'ACL regression'; END IF;
 END;
 $verify$;
+
+-- Exact structured ordinary approval; a source mismatch must not advance ACK/state.
+INSERT INTO payment_sync.correction_mirrors(inquiry_id,source_event_id,payload_fingerprint,source_revision,inquiry_payload)
+VALUES('90000000-0000-4000-8000-000000000005','90000000-0000-4000-8000-000000000015',md5('direct-bound-approve'),1,
+ '{"originalReference":"SYN-TYPED-004","reason":"Test bound correction","requestedOutcome":"Correct the assessment year","caseKind":"CORRECTION_REVIEW","originalPaymentId":"90000000-0000-4000-8000-000000000004","originalPaymentKind":"TAXPAY_STORY_PAYMENT","targetAllocationId":"line-1","correctionChanges":{"allocationIndex":0,"currentAY":"2025-2026","currentCircle":"Circle A","currentHeadCode":"HEAD-A","proposedAY":"2026-2027","proposedCircle":"Circle A","proposedHeadCode":"HEAD-A"}}');
+SET LOCAL ROLE authenticated;
+SELECT set_config('request.jwt.claim.sub','a05f8fc6-a134-4a43-9b94-54881d858783',true);
+SELECT public.payment_v1_correction_officer_action('90000000-0000-4000-8000-000000000005','APPROVE','Valid bound reason','90000000-0000-4000-8000-000000000026');
+RESET ROLE;
+DO $bound$
+DECLARE mid uuid;token uuid:=gen_random_uuid();applied jsonb;bad jsonb;expected text;
+BEGIN
+ SELECT pending_message_id INTO mid FROM payment_sync.correction_mirrors WHERE inquiry_id='90000000-0000-4000-8000-000000000005';
+ IF mid IS NULL THEN RAISE EXCEPTION 'Bound approval was not queued'; END IF;
+ UPDATE payment_sync.control_outbox SET delivery_state='IN_FLIGHT',claim_token=token WHERE message_id=mid;
+ applied:=jsonb_build_object('paymentId','90000000-0000-4000-8000-000000000004','allocationIndex',0,'allocationId','line-1',
+  'assessmentYear','2026-2027','circle','Circle A','headCode','HEAD-A','sourceProject','v2','decisionMessageId',mid);
+ FOR bad,expected IN SELECT * FROM (VALUES
+  (NULL::jsonb,'Direct source applied readback required'),
+  (applied||'{"allocationId":"line-2"}'::jsonb,'Direct source applied readback mismatch'),
+  (applied||'{"assessmentYear":"2027-2028"}'::jsonb,'Direct source applied readback mismatch'),
+  (applied||'{"sourceProject":"original"}'::jsonb,'Direct source applied readback mismatch'),
+  (applied||'{"amountMinor":0}'::jsonb,'Direct source applied readback mismatch')
+ ) bad(input,error) LOOP
+  BEGIN
+   PERFORM public.payment_v1_internal_ack_direct_correction(mid,token,bad);
+   RAISE EXCEPTION 'Invalid direct applied ACK accepted';
+  EXCEPTION WHEN OTHERS THEN IF SQLERRM IS DISTINCT FROM expected THEN RAISE; END IF;
+  END;
+  IF NOT EXISTS(SELECT 1 FROM payment_sync.correction_mirrors m JOIN payment_sync.control_outbox o ON o.message_id=m.pending_message_id
+   WHERE m.inquiry_id='90000000-0000-4000-8000-000000000005' AND m.review_state='PENDING_OFFICER'
+    AND m.source_applied_correction IS NULL AND o.delivery_state='IN_FLIGHT' AND o.claim_token=token)
+  THEN RAISE EXCEPTION 'Invalid direct ACK changed delivery or applied state'; END IF;
+ END LOOP;
+ PERFORM public.payment_v1_internal_ack_direct_correction(mid,token,applied);
+ IF NOT EXISTS(SELECT 1 FROM payment_sync.correction_mirrors m JOIN payment_sync.control_outbox o ON o.request_id=m.inquiry_id
+   WHERE m.inquiry_id='90000000-0000-4000-8000-000000000005' AND m.review_state='APPROVED'
+    AND m.source_applied_correction=applied AND o.message_id=mid AND o.delivery_state='ACKNOWLEDGED')
+ THEN RAISE EXCEPTION 'Exact direct applied ACK not persisted'; END IF;
+ IF has_function_privilege('anon','public.payment_v1_internal_ack_direct_correction(uuid,uuid,jsonb)','execute')
+   OR has_function_privilege('authenticated','public.payment_v1_internal_ack_direct_correction(uuid,uuid,jsonb)','execute')
+   OR NOT has_function_privilege('service_role','public.payment_v1_internal_ack_direct_correction(uuid,uuid,jsonb)','execute')
+ THEN RAISE EXCEPTION 'Direct ACK ACL regression'; END IF;
+ IF EXISTS((SELECT * FROM demo_payment.story_payments EXCEPT SELECT * FROM immutable_direct_payment) UNION ALL (SELECT * FROM immutable_direct_payment EXCEPT SELECT * FROM demo_payment.story_payments)) THEN RAISE EXCEPTION 'Original payment mutated by direct ACK'; END IF;
+ RAISE NOTICE 'PASS exact source-bound direct ACK, invalid/missing readback rejection and atomic rollback, immutable original payment, private grants';
+END;
+$bound$;
 ROLLBACK;

@@ -587,4 +587,128 @@ $typed_ack$;
 REVOKE ALL ON FUNCTION public.payment_v1_internal_ack_typed_office_correction(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated;
 GRANT EXECUTE ON FUNCTION public.payment_v1_internal_ack_typed_office_correction(uuid,uuid,jsonb) TO service_role;
 
+-- Ordinary direct approval: persist only the actual source-applied overlay.
+-- Keep the signed command, original payment, receipt and historical decisions immutable.
+ALTER TABLE payment_sync.correction_mirrors ADD COLUMN source_applied_correction jsonb;
+ALTER TABLE payment_sync.correction_mirrors ADD CONSTRAINT office_source_applied_correction_bound CHECK (
+ source_applied_correction IS NULL OR (
+  review_state='APPROVED' AND source_payment_id IS NOT NULL AND target_allocation_id IS NOT NULL
+  AND coalesce(inquiry_payload->>'caseKind','CORRECTION_REVIEW')='CORRECTION_REVIEW'
+  AND (jsonb_typeof(source_applied_correction)='object') IS TRUE
+  AND (source_applied_correction->>'paymentId'=source_payment_id::text) IS TRUE
+  AND (source_applied_correction->>'allocationId'=target_allocation_id) IS TRUE
+  AND (source_applied_correction->>'sourceProject'='v2') IS TRUE
+  AND (jsonb_typeof(source_applied_correction->'allocationIndex')='number') IS TRUE
+ ));
+REVOKE INSERT(source_applied_correction),UPDATE(source_applied_correction),SELECT(source_applied_correction)
+ ON payment_sync.correction_mirrors FROM PUBLIC,anon,authenticated;
+COMMENT ON COLUMN payment_sync.correction_mirrors.source_applied_correction IS
+ 'Exact source-confirmed nonfinancial ordinary correction ACK; never inferred from a proposal or used to rewrite the original parent.';
+
+CREATE FUNCTION public.payment_v1_internal_ack_direct_correction(
+ p_message_id uuid,p_claim_token uuid,p_applied_correction jsonb
+) RETURNS boolean LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
+AS $direct_ack$
+DECLARE
+ v_o payment_sync.control_outbox%ROWTYPE;
+ v_m payment_sync.correction_mirrors%ROWTYPE;
+ v_p demo_payment.story_payments%ROWTYPE;
+ v_change jsonb;v_kind text;v_details jsonb;v_snapshot jsonb;
+ v_alloc jsonb;v_item jsonb;v_lines jsonb;v_count bigint;v_index integer;
+ v_year text;v_circle text;v_head text;v_expected jsonb;
+ v_required boolean:=false;
+BEGIN
+ SELECT * INTO v_o FROM payment_sync.control_outbox
+ WHERE message_id=p_message_id AND claim_token=p_claim_token AND delivery_state='IN_FLIGHT' FOR UPDATE;
+ IF NOT FOUND OR v_o.payload->>'commandType' IS DISTINCT FROM 'CORRECTION_REVIEW'
+   OR v_o.payload->>'caseKind' IS DISTINCT FROM 'CORRECTION_REVIEW'
+   OR v_o.payload->>'action' IS DISTINCT FROM 'APPROVE'
+   OR v_o.payload->>'officerRole' IS DISTINCT FROM 'SUPER_ADMIN'
+   OR v_o.payload->>'messageId' IS DISTINCT FROM p_message_id::text
+   OR v_o.payload->>'requestId' IS DISTINCT FROM v_o.request_id::text
+   OR v_o.target_origin IS DISTINCT FROM 'TAXPAY_SQL'
+ THEN RAISE EXCEPTION 'Unknown or stale direct approval claim'; END IF;
+ SELECT * INTO v_m FROM payment_sync.correction_mirrors
+ WHERE inquiry_id=v_o.request_id AND pending_message_id=p_message_id FOR UPDATE;
+ IF NOT FOUND OR coalesce(v_m.inquiry_payload->>'caseKind','CORRECTION_REVIEW')<>'CORRECTION_REVIEW'
+   OR EXISTS(SELECT 1 FROM payment_sync.demo_correction_sources s
+       WHERE s.inquiry_id=v_m.inquiry_id AND s.source_project<>'v2')
+   OR NOT EXISTS(SELECT 1 FROM payment_sync.officer_decisions d
+       WHERE d.request_id=v_m.inquiry_id AND d.message_id=p_message_id
+         AND d.officer_role='SUPER_ADMIN' AND d.action_code='APPROVE'
+         AND d.officer_uid::text=v_o.payload->>'officerUid')
+ THEN RAISE EXCEPTION 'Direct approval request binding mismatch'; END IF;
+ v_change:=v_m.inquiry_payload->'correctionChanges';
+ v_kind:=v_m.inquiry_payload->>'changeKind';
+ -- Historic reference-only or unstructured decisions may have no applied
+ -- attribution. Never invent one. Exact new bound proposals require readback.
+ IF v_m.source_payment_id IS NOT NULL AND v_m.target_allocation_id IS NOT NULL THEN
+  IF jsonb_typeof(v_change)='object' AND v_change ?& ARRAY['currentAY','currentCircle','currentHeadCode','proposedAY','proposedCircle','proposedHeadCode','allocationIndex'] THEN
+   v_required:=(v_change->>'currentAY',v_change->>'currentCircle',v_change->>'currentHeadCode')
+     IS DISTINCT FROM (v_change->>'proposedAY',v_change->>'proposedCircle',v_change->>'proposedHeadCode');
+  ELSIF v_kind IN ('ASSESSMENT_YEAR','CIRCLE','PAYMENT_HEAD') AND nullif(btrim(v_m.inquiry_payload->>'newValue'),'') IS NOT NULL THEN
+   v_required:=true;
+  END IF;
+ END IF;
+ IF NOT v_required THEN
+  IF p_applied_correction IS NOT NULL AND jsonb_typeof(p_applied_correction)<>'null' THEN
+   RAISE EXCEPTION 'Direct source applied readback mismatch';
+  END IF;
+  RETURN public.payment_v1_internal_ack_correction_command(p_message_id,p_claim_token,true,'APPROVED',NULL);
+ END IF;
+ IF jsonb_typeof(p_applied_correction) IS DISTINCT FROM 'object' THEN
+  RAISE EXCEPTION 'Direct source applied readback required';
+ END IF;
+ SELECT * INTO v_p FROM demo_payment.story_payments
+ WHERE id=v_m.source_payment_id AND status='SIMULATED_SUCCESS' AND data->>'origin'='TAXPAY_UI'
+   AND v_m.inquiry_payload->>'originalReference' IN (id::text,data#>>'{details,receiptReference}',data#>>'{details,receiptSnapshot,challanNo}');
+ IF NOT FOUND THEN RAISE EXCEPTION 'Direct source applied readback mismatch'; END IF;
+ v_details:=v_p.data->'details';v_snapshot:=coalesce(v_details->'receiptSnapshot','{}'::jsonb);
+ IF jsonb_typeof(v_details->'allocations') IS DISTINCT FROM 'array' THEN
+  RAISE EXCEPTION 'Direct source applied readback mismatch';
+ END IF;
+ SELECT count(*),min((x.ordinality-1)::integer) INTO v_count,v_index
+ FROM jsonb_array_elements(v_details->'allocations') WITH ORDINALITY x(value,ordinality)
+ WHERE x.value->>'allocationId'=v_m.target_allocation_id;
+ IF v_count<>1 THEN RAISE EXCEPTION 'Direct source applied readback mismatch'; END IF;
+ IF jsonb_typeof(v_change)='object' THEN
+  IF v_change->'allocationIndex' IS DISTINCT FROM to_jsonb(v_index)
+   OR jsonb_typeof(v_change->'proposedAY') IS DISTINCT FROM 'string'
+   OR jsonb_typeof(v_change->'proposedCircle') IS DISTINCT FROM 'string'
+   OR jsonb_typeof(v_change->'proposedHeadCode') IS DISTINCT FROM 'string'
+  THEN RAISE EXCEPTION 'Direct source applied readback mismatch'; END IF;
+  v_year:=v_change->>'proposedAY';v_circle:=v_change->>'proposedCircle';v_head:=v_change->>'proposedHeadCode';
+ ELSE
+  -- Authenticated single-field proposals retain every unchanged source field.
+  -- This is a validation expectation only; persist the received source JSON.
+  v_alloc:=v_details->'allocations'->v_index;v_item:=v_snapshot->'allocationItems'->v_index;v_lines:=v_details->'lines';
+  IF v_item IS NOT NULL AND v_item->>'allocationId' IS DISTINCT FROM v_m.target_allocation_id THEN
+   RAISE EXCEPTION 'Direct source applied readback mismatch';
+  END IF;
+  v_year:=coalesce(nullif(v_alloc->>'assessmentYear',''),nullif(v_item->>'assessmentYear',''),
+   nullif(v_lines->v_index->>'assessmentYear',''),
+   CASE WHEN jsonb_array_length(v_details->'allocations')=1 THEN coalesce(nullif(v_snapshot->>'assessmentYear',''),nullif(v_details->>'assessmentYear','')) END,'');
+  v_circle:=coalesce(v_snapshot->>'taxCircle',v_details->>'taxCircle','');
+  v_head:=coalesce(nullif(v_item->>'economicCode',''),nullif(v_lines->v_index->>'economicCode',''),
+   nullif(v_alloc->>'economicCode',''),CASE WHEN jsonb_array_length(v_details->'allocations')=1 THEN nullif(v_snapshot#>>'{items,0,economicCode}','') END,'');
+  IF v_kind='ASSESSMENT_YEAR' THEN v_year:=btrim(v_m.inquiry_payload->>'newValue');
+  ELSIF v_kind='CIRCLE' THEN v_circle:=btrim(v_m.inquiry_payload->>'newValue');
+  ELSIF v_kind='PAYMENT_HEAD' THEN v_head:=btrim(v_m.inquiry_payload->>'newValue');
+  ELSE RAISE EXCEPTION 'Direct source applied readback mismatch'; END IF;
+ END IF;
+ v_expected:=jsonb_build_object('paymentId',v_m.source_payment_id,'allocationIndex',v_index,
+  'allocationId',v_m.target_allocation_id,'assessmentYear',v_year,'circle',v_circle,'headCode',v_head,
+  'sourceProject','v2','decisionMessageId',p_message_id);
+ IF p_applied_correction IS DISTINCT FROM v_expected THEN RAISE EXCEPTION 'Direct source applied readback mismatch'; END IF;
+ PERFORM public.payment_v1_internal_ack_correction_command(p_message_id,p_claim_token,true,'APPROVED',NULL);
+ UPDATE payment_sync.correction_mirrors SET source_applied_correction=p_applied_correction
+ WHERE inquiry_id=v_m.inquiry_id AND review_state='APPROVED'
+   AND (source_applied_correction IS NULL OR source_applied_correction=p_applied_correction);
+ IF NOT FOUND THEN RAISE EXCEPTION 'Direct source applied readback conflict'; END IF;
+ RETURN true;
+END;
+$direct_ack$;
+REVOKE ALL ON FUNCTION public.payment_v1_internal_ack_direct_correction(uuid,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.payment_v1_internal_ack_direct_correction(uuid,uuid,jsonb) TO service_role;
+
 COMMIT;
