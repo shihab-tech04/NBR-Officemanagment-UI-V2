@@ -44,7 +44,7 @@ describe('Latest shared certificate contract',()=>{
  it('preserves the parent assessment year for a valid Travel tax certificate',()=>{
    const receipt=officeCertificateReceipt(base,id,'৳50')!;
    const travel:typeof receipt={...receipt,paymentCategory:'TRAVEL_TAX',assessmentYear:'2026-27',
-     totalAmount:50,travelDetails:{mode:'LAND',departurePort:'Benapole',destination:'India',
+     totalAmount:50,items:[{headId:155,economicCode:'1144102',headNameEn:'Travel tax — Passenger One',taxAmount:50,penaltyAmount:0,surchargeAmount:0,interestAmount:0,totalAmount:50}],travelDetails:{mode:'LAND',departurePort:'Benapole',destination:'India',
        travelDate:'2026-11-20',economicCode:'1144102',
        passengers:[{name:'Passenger One',passportMasked:'••••1234',nationality:'BD',ageBand:'ADULT',age:32,amount:50}]}};
    expect(buildPaymentCertificateModel(travel)?.assessmentYears).toEqual(['2026-27']);
