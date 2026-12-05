@@ -478,10 +478,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     }
   }:null;
   const connectedTaxpayer=taxpayerAccounts.find(p=>p.tin===selectedTin);
+  const referenceTaxpayer=[...demoProfiles,...referenceTaxpayers].find(p=>p.tin===selectedTin);
+  // Registration data is request-scoped; never mutate the shared demo/reference record.
   const taxP=connectedTaxpayer?{
     name:connectedTaxpayer.taxpayer_name,tin:selectedTin,
     nid:'—',phone:'—',zone:'—',circle:'—',type:'—',status:'Not verified'
-  }:[...demoProfiles,...referenceTaxpayers].find(p=>p.tin===selectedTin)??{
+  }:referenceTaxpayer?{...referenceTaxpayer}:{
     name:'—',tin:selectedTin,nid:'—',phone:'—',zone:'—',circle:'—',type:'—',status:'Not verified'
   };
   if(registrationProfile){
