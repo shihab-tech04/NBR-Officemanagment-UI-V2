@@ -143,7 +143,7 @@ const moduleDrafts:Record<'corrections'|'incidents'|'offline-events',TableRow[]>
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'] as const;
 type PaymentPage = typeof pages[number];
 type DraftKind = 'corrections' | 'incidents' | 'offline-events';
-type Details = { title:string; record:TableRow; taxpayerScope?:string } | null;
+type Details = { title:string; record:TableRow; taxpayerScope?:string; returnToCaseId?:string } | null;
 const firstDraft = { outcome:'', tin:'', type:'', ay:'', component:'', reduces:'', amount:'', reference:'', source:'', reason:'', evidence:'', noticed:'', altContact:'', nid:'', mobile:'' };
 
 export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;taxpayerTin?:string;paymentId?:string}) {
@@ -617,10 +617,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     __correctionInquiryId:item.requestId,
     __correctionAvailableActions:item.availableActions,
   }));
-  const taxpayerCorrectionIds=new Set(linkedTaxpayerCorrections(
+  const taxpayerCorrectionLinks=new Map(linkedTaxpayerCorrections(
     linkedJourneyCorrections.map(item=>item.inquiry),storyPayments,selectedTin,scopeYear,
-  ).map(item=>item.inquiry.requestId));
-  const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>taxpayerCorrectionIds.has(String(row.__correctionInquiryId)));
+  ).map(item=>[item.inquiry.requestId,item.payment]));
+  const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>taxpayerCorrectionLinks.has(String(row.__correctionInquiryId)));
+  const relatedCasePayment=current==='taxpayer-360'&&selectedCorrectionId
+    ?taxpayerCorrectionLinks.get(selectedCorrectionId):undefined;
+  const relatedPaymentRow=relatedCasePayment
+    ?toStoryTaxpayerPaymentRow(relatedCasePayment,selectedTin,scopeYear):null;
+  const returnCaseRow=details?.returnToCaseId
+    ?taxpayerCorrectionRows.find(row=>row.__correctionInquiryId===details.returnToCaseId):undefined;
   // Never interleave illustrative cases with an operational correction queue.
   const correctionCaseIds=new Set(caseCategories.corrections.map(item=>item.requestId));
   const reportCaseIds=new Set(caseCategories.reports.map(item=>item.requestId));
@@ -950,15 +956,19 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   return <div className="table-page payment-module" data-testid={`payment-${current}`}>
     {current==='overview'?overview():current==='transactions'?transactions():current==='taxpayer-360'?taxpayer():current==='corrections'?corrections():current==='incidents'?incidents():current==='offline-events'?offline():analytics()}
     <OfficeTransactionDrawer
-      row={isTransactionDetails ? details?.record ?? null : null}
-      source={selectedStoryPayment}
+      row={isTransactionDetails && (!details?.returnToCaseId || returnCaseRow) ? details?.record ?? null : null}
+      source={!details?.returnToCaseId || returnCaseRow ? selectedStoryPayment : null}
       scopeTin={isTransactionDetails && current==='taxpayer-360' ? taxpayerTin : undefined}
       scopeYear={isTransactionDetails && current==='taxpayer-360' ? scopeYear : undefined}
       onClose={closeTransactionDetails}
+      onBackToCase={returnCaseRow?()=>view(returnCaseRow,t('corrections')):undefined}
     />
     <DynamicDetailsDrawer open={details!==null && !isTransactionDetails} onClose={() => setDetails(null)}
       title={details?.title} rowData={!isTransactionDetails ? details?.record ?? null : null}
-      extraFooterActions={selectedCorrectionId&&selectedCorrectionActions.length>0?<div className="flex flex-wrap gap-2">
+      extraFooterActions={selectedCorrectionId&&(relatedPaymentRow||selectedCorrectionActions.length>0)?<div className="flex flex-wrap gap-2">
+        {relatedPaymentRow&&<SecondaryButton size="sm" onClick={()=>setDetails({
+          record:relatedPaymentRow,title:t('transactions'),taxpayerScope:taxpayerDetailsScope,returnToCaseId:selectedCorrectionId,
+        })}>{bnPreview?'সংশ্লিষ্ট পেমেন্ট দেখুন':'View related payment'}</SecondaryButton>}
         {selectedCorrectionActions.map(action=>{
           const startReview=action==='APPROVE'||action==='MAKER_ACKNOWLEDGE'||action==='REVIEWER_VERIFY'||action==='APPROVER_CLOSE';
           const onClick=()=>{setCorrectionDecision({requestId:selectedCorrectionId,action,idempotencyKey:crypto.randomUUID()});setCorrectionDecisionReason('');setCorrectionDecisionError('');};

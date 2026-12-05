@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test';
 import { installIsolatedOfficeOfficer } from './isolated-office-officer';
+import { OFFICE_CMS_PUBLISHER_EMAIL, OFFICE_CMS_PUBLISHER_UID } from '../src/app/services/officeCmsBridge';
 
 const payment = {
   id: '00000000-0000-4000-8000-000000000091', service: 'OTHER_TAX_PAYMENT', amountMinor: 5000,
@@ -77,3 +78,56 @@ test('Taxpayer 360 register retains exactly 30 selectable accounts despite unrel
   await page.getByRole('tab',{name:'Payments',exact:true}).click();
   await expect(page.locator('.payment-module__table-card')).toContainText('৳15');
 });
+
+for (const [width, language] of [[1280, 'en'], [390, 'bn']] as const) {
+  test(`${width}px ${language} taxpayer report opens its scoped payment and returns to the case`, async ({ page }) => {
+    const bn = language === 'bn';
+    const ownerTin = '2222222222222';
+    const otherTin = '1111111111111';
+    const reportReason = 'Check the recipient allocation';
+    const allocated = { ...payment, details: { payerName: 'Recorded payer', lines: [{ headId: 122, headNameEn: 'Advance tax' }],
+      allocations: [
+        { allocationId: 'recipient-a', taxpayerTin: ownerTin, taxpayerName: 'Recipient A', headId: 122, assessmentYear: '2026-27', amountMinor: 3500 },
+        { allocationId: 'recipient-b', taxpayerTin: otherTin, taxpayerName: 'Recipient B', headId: 122, assessmentYear: '2025-26', amountMinor: 1500 },
+      ] } };
+    await page.setViewportSize({ width, height: 900 });
+    await installIsolatedOfficeOfficer(page,{id:OFFICE_CMS_PUBLISHER_UID,email:OFFICE_CMS_PUBLISHER_EMAIL});
+    await page.route('**/rest/v1/rpc/payment_v1_*', route => {
+      const name = new URL(route.request().url()).pathname.split('/').at(-1);
+      const isQueue = name?.endsWith('_queue_page');
+      const items = name === 'payment_v1_original_report_queue_page' ? [{
+        requestId: '70000000-0000-4000-8000-000000000091', sourceEventId: '70000000-0000-4000-8000-000000000092',
+        sourceEventType: 'CORRECTION_SUBMITTED', sourcePaymentId: allocated.id, sourcePaymentKind: 'TAXPAY_STORY_PAYMENT',
+        targetAllocationId: 'recipient-a', originalReference: allocated.id, caseKind: 'UNSOLICITED_PAYMENT_REPORT',
+        reason: reportReason, requestedOutcome: 'Review', evidenceState: 'PENDING_EVIDENCE',
+        createdAt: allocated.createdAt, reviewState: 'PENDING', reviewRevision: 1, reviewUpdatedAt: allocated.createdAt,
+        pendingDelivery: false, decisionHistory: [], availableActions: [],
+      }] : [];
+      return route.fulfill({ json: isQueue ? { role: 'SUPER_ADMIN', items, nextCursor: null } : [] });
+    });
+    await page.route('**/functions/v1/demo-story1-office/**', route => route.fulfill({ json: {
+      success: true, simulationOnly: true,
+      data: new URL(route.request().url()).pathname.endsWith('/payments')
+        ? { items: [allocated], total: 1, page: 1, perPage: 100 } : [],
+    } }));
+    await page.addInitScript(languageId => {
+      sessionStorage.setItem('office_ui_entered', 'admin');
+      localStorage.setItem('i18nextLng', languageId);
+    }, language);
+    const corrections = page.getByRole('tab', { name: bn ? 'সংশোধন' : 'Corrections', exact: true });
+    await page.goto(`/payments/taxpayer-360/${ownerTin}`);
+    await corrections.click();
+    await page.locator('.payment-module__table-card').getByRole('button', { name: bn ? /^বিস্তারিত দেখুন/ : /^View Details/ }).click();
+    await expect(page.getByRole('dialog')).toContainText(reportReason);
+    await page.getByRole('button', { name: bn ? 'সংশ্লিষ্ট পেমেন্ট দেখুন' : 'View related payment' }).click();
+    await expect(page.getByRole('dialog')).toContainText('Recipient A');
+    await expect(page.getByRole('dialog')).not.toContainText('Recipient B');
+    await page.getByRole('button', { name: bn ? 'আবেদনে ফিরে যান' : 'Back to case' }).click();
+    await expect(page.getByRole('dialog')).toContainText(reportReason);
+    await expect(corrections).toHaveAttribute('aria-selected', 'true');
+    await page.goto(`/payments/taxpayer-360/${otherTin}`);
+    await corrections.click();
+    await expect(page.getByText(bn ? 'এই করদাতার জন্য সংযুক্ত আবেদন বা প্রতিবেদন পাওয়া যায়নি।' : 'No linked correction requests or payment reports.')).toBeVisible();
+    await expect(page.getByText(reportReason)).toHaveCount(0);
+  });
+}
