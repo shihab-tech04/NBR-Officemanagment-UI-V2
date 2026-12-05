@@ -68,7 +68,7 @@ export async function isVerifiedOfficeCmsPublisher():Promise<boolean> {
     user.email?.toLowerCase() === OFFICE_CMS_PUBLISHER_EMAIL && !!user.email_confirmed_at;
 }
 
-export type OfficeCmsAction = 'status'|'list-banners'|'publish-logo'|'restore-logo'|'publish-banner'|'delete-banner';
+export type OfficeCmsAction = 'status'|'list-banners'|'publish-logo'|'restore-logo'|'publish-banner'|'delete-banner'|'list-public-reports'|'review-public-report';
 export type OfficeCmsFields = Record<string,string|number|boolean|null|undefined>;
 export async function callOfficeCmsBridge<T>(
   action:OfficeCmsAction, fields:OfficeCmsFields = {}, files:Record<string,File|null> = {},

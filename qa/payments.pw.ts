@@ -708,3 +708,18 @@ test('reference Overview uses the source feed, scopes global filters and opens e
   await root.locator('.office-ref-activity .card-table tbody tr').first().getByRole('button',{name:'View Details'}).click();
   await expect(page.getByText(submittedPayments[0].id).last()).toBeVisible();
 });
+
+test('reference Overview mobile activity retains both date and full amount',async({page})=>{
+  await page.setViewportSize({width:390,height:844});
+  await page.goto('/payments/overview');
+  const root=page.getByTestId('office-reference-overview');
+  const card=root.locator('.office-ref-activity .mobile-table-card').first();
+  await expect(card).toBeVisible();
+  const amount=card.locator('.mobile-table-card__meta-item').filter({hasText:'Amount (৳)'});
+  await expect(amount).toContainText('42,500.00');
+  await expect(amount.locator('.mobile-table-card__meta-value')).toBeVisible();
+  expect(await amount.locator('.mobile-table-card__meta-value').evaluate(el=>el.scrollWidth<=el.clientWidth+1)).toBe(true);
+  await expect(card.locator('.mobile-table-card__date')).toBeVisible();
+  await expect(card.getByRole('button',{name:'View Details'})).toBeVisible();
+  expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
+});
