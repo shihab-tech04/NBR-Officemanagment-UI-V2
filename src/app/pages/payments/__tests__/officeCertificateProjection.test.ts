@@ -30,3 +30,24 @@ describe('Canonical exact minor units',()=>{
    expect(officeCertificateReceipt(invalid,id,'৳50')).toBeNull();
  });
 });
+
+describe('Latest shared certificate contract',()=>{
+ it('rejects hidden sub-paisa precision and preserves exact valid paisa',()=>{
+   const receipt=officeCertificateReceipt(base,id,'৳50')!;
+   for(const invalid of [50.001,50.00000001,1e-8,90071992547410,-1,NaN,Infinity]){
+     expect(buildPaymentCertificateModel({...receipt,totalAmount:invalid})).toBeNull();
+     expect(buildPaymentCertificateModel({...receipt,items:receipt.items.map(item=>({...item,totalAmount:invalid}))})).toBeNull();
+   }
+   const exact={...receipt,totalAmount:50.01,items:receipt.items.map(item=>({...item,totalAmount:50.01,penaltyAmount:50.01}))};
+   expect(buildPaymentCertificateModel(exact)?.totalMinor).toBe(5001);
+ });
+ it('preserves the parent assessment year for a valid Travel tax certificate',()=>{
+   const receipt=officeCertificateReceipt(base,id,'৳50')!;
+   const travel:typeof receipt={...receipt,paymentCategory:'TRAVEL_TAX',assessmentYear:'2026-27',
+     totalAmount:50,travelDetails:{mode:'LAND',departurePort:'Benapole',destination:'India',
+       travelDate:'2026-11-20',economicCode:'1144102',
+       passengers:[{name:'Passenger One',passportMasked:'••••1234',nationality:'BD',ageBand:'ADULT',age:32,amount:50}]}};
+   expect(buildPaymentCertificateModel(travel)?.assessmentYears).toEqual(['2026-27']);
+   expect(buildPaymentCertificateModel({...travel,assessmentYear:'invalid'})?.assessmentYears).toEqual([]);
+ });
+});

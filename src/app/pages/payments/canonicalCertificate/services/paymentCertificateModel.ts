@@ -1,6 +1,7 @@
 import type { ChallanReceipt, Language, PaymentCategory } from '../types/tax';
 import { CATEGORY_LABELS, MASTER_PAYMENT_HEADS } from '../data/paymentHeads';
 import { classifySourceHeadReference } from '../data/v11SourceHeads';
+import { parseGuestMinorUnits } from './guestAmount';
 import { validCertificateTransactionId } from './transactionId';
 import { INITIAL_RECEIPTS } from '../data/mockData';
 
@@ -73,9 +74,9 @@ const validTin = (value: string | undefined): value is string =>
 
 const toMinor = (amount: number): number | null => {
   if (!Number.isFinite(amount) || amount < 0) return null;
-  const minor = Math.round(amount * 100);
-  // Reject fractional paisa instead of silently changing the saved payment.
-  return Number.isSafeInteger(minor) && Math.abs(minor / 100 - amount) <= 1e-7 ? minor : null;
+  if (amount === 0) return 0;
+  const minor = parseGuestMinorUnits(String(amount));
+  return minor === null ? null : Number(minor);
 };
 
 const validYear = (value: string) => {
@@ -294,7 +295,14 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
 
   const lineTotal = lines.reduce((sum, line) => sum + line.amountMinor, 0);
   if (!Number.isSafeInteger(lineTotal) || lineTotal !== totalMinor) return null;
-  const assessmentYears = [...new Set(lines.map(line => line.assessmentYear).filter((year): year is string => !!year))];
+  const lineAssessmentYears = [...new Set(lines.map(line => line.assessmentYear).filter((year): year is string => !!year))];
+  const receiptYear = receipt.assessmentYear?.trim() ?? '';
+  const assessmentYears =
+    lineAssessmentYears.length > 0
+      ? lineAssessmentYears
+      : receipt.paymentCategory === 'TRAVEL_TAX' && validYear(receiptYear)
+        ? [receiptYear]
+        : [];
   return {
     contractVersion: 1,
     paymentTransactionId: parentId,
