@@ -798,6 +798,14 @@ test('Office taxpayer registration UI clears identity on account switch and refr
  await waitForB;
  await expect(page.getByText('Loading taxpayer profiles…')).toBeVisible();
  await expect(heading).not.toHaveText('Taxpayer A verified profile');
+ // Keep the record selection aligned with the new session's selected TIN;
+ // stale A must stay cleared while the B profile is still in flight.
+ const selectedB=page.waitForRequest(request=>
+   request.url().includes('/functions/v1/taxpay-office-registration-profiles')&&
+   request.headers().authorization==='Bearer '+tokenB);
+ await page.goto('/payments/taxpayer-360/'+tinB);
+ await selectedB;
+ await expect(page.getByText('Loading taxpayer profiles…')).toBeVisible();
  holdB=false;
  releaseB();
  await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
