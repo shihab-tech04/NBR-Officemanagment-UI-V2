@@ -824,22 +824,3 @@ test('Office taxpayer registration UI clears identity on account switch and refr
  await expect(page.getByText('Sign in to Office to view taxpayer profiles.')).toBeVisible({timeout:10000});
  await expect(heading).not.toHaveText('Taxpayer B updated from another device');
 });
-));
- await expect(heading).toHaveText('—');
- holdB=false;
- releaseB();
- await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
-
- // Focus refresh picks up a source-side registration update instead of retaining stale data.
- bName='Taxpayer B updated from another device';
- bRevision=2;
- await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
- await expect(heading).toHaveText('Taxpayer B updated from another device',{timeout:20000});
-
- await page.evaluate(async()=>{
-   const {getOfficeCmsAuthClient}=await import('/src/app/services/officeCmsBridge.ts');
-   await getOfficeCmsAuthClient().auth.signOut({scope:'local'});
- });
- await expect(page.getByText('Sign in to Office to view taxpayer profiles.')).toBeVisible({timeout:10000});
- await expect(heading).not.toHaveText('Taxpayer B updated from another device');
-});
