@@ -79,6 +79,12 @@ for(const language of ['en','bn'] as const) for(const width of [1280,320]){
   await printFrame.evaluate(frame=>(frame as HTMLIFrameElement).contentWindow?.dispatchEvent(new Event('afterprint')));
   await modal.getByRole('button',{name:language==='bn'?'বিস্তারিত তথ্যে ফিরুন':'Back to details',exact:true}).click();
   await expect(view).toBeVisible();
-  await expect(page.getByRole('dialog')).toHaveCount(0);
+  // Back returns to the existing Record Details drawer (it is itself a dialog).
+  // Assert the certificate is unmounted, not that every dialog is closed.
+  await expect(page.getByTestId('payment-certificate-document')).toHaveCount(0);
+  await expect(page.getByRole('dialog')).toHaveCount(1);
+  const details=page.getByRole('dialog').filter({has: view});
+  await expect(details).toBeVisible();
+  await expect(details.getByText(language==='bn'?'রেকর্ডের বিবরণ':'Record Details',{exact:true})).toBeVisible();
  });
 }
