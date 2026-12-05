@@ -52,6 +52,45 @@ describe('verified Office bridge public report review',()=>{
     expect(await screen.findByRole('alert')).toHaveTextContent('Could not save the review');
     expect(screen.queryByText('Status saved to TaxPay SQL.')).not.toBeInTheDocument();
   });
+  it('does not rebase an unsaved review on refresh; requires explicit reselection',async()=>{
+    const mock=mockBridge();
+    const user=userEvent.setup();
+    render(<PublicIssueReportsPanel/>);
+    await user.click(await screen.findByRole('button',{name:'KRB-123456781234'}));
+    await user.type(screen.getByRole('textbox',{name:'Internal review note'}),'My unsaved review');
+    const newer={...row,status:'resolved',review_note:'Newer review',updated_at:'2026-11-02T02:00:00.000Z'};
+    mock.mockImplementation(async action=>{
+      if(action==='list-public-reports')return {reports:[newer]} as never;
+      if(action==='review-public-report')return {report:{...newer,status:'closed',review_note:'Newer review',updated_at:'2026-11-02T03:00:00.000Z'}} as never;
+      throw new Error('Unexpected action');
+    });
+    await user.click(screen.getByRole('button',{name:'Refresh'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('This report changed in another session');
+    expect(screen.getByRole('textbox',{name:'Internal review note'})).toHaveValue('My unsaved review');
+    expect(screen.getByRole('button',{name:'Save review'})).toBeDisabled();
+    expect(mock.mock.calls.filter(([action])=>action==='review-public-report')).toHaveLength(0);
+    await user.click(screen.getByRole('button',{name:'KRB-123456781234'}));
+    expect(screen.getByRole('textbox',{name:'Internal review note'})).toHaveValue('Newer review');
+    expect(screen.getByRole('combobox',{name:'Review status'})).toHaveValue('resolved');
+    await user.selectOptions(screen.getByRole('combobox',{name:'Review status'}),'closed');
+    await user.click(screen.getByRole('button',{name:'Save review'}));
+    await waitFor(()=>expect(mock).toHaveBeenCalledWith('review-public-report',{
+      reportId:row.id,expectedUpdatedAt:newer.updated_at,status:'closed',note:'Newer review',
+    }));
+    expect(await screen.findByText('Status saved to TaxPay SQL.')).toBeInTheDocument();
+  });
+  it('removes a previously loaded queue and review when a refresh is denied',async()=>{
+    const mock=mockBridge();
+    const user=userEvent.setup();
+    render(<PublicIssueReportsPanel/>);
+    await user.click(await screen.findByRole('button',{name:'KRB-123456781234'}));
+    mock.mockRejectedValue(new Error('Forbidden'));
+    await user.click(screen.getByRole('button',{name:'Refresh'}));
+    expect(await screen.findByRole('alert')).toHaveTextContent('Unable to load reports');
+    expect(screen.queryByText(row.details)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'KRB-123456781234'})).not.toBeInTheDocument();
+    expect(screen.queryByRole('button',{name:'Save review'})).not.toBeInTheDocument();
+  });
   it('fails closed when the verified bridge denies access',async()=>{
     vi.mocked(callOfficeCmsBridge).mockReset().mockRejectedValue(new Error('Forbidden'));
     render(<PublicIssueReportsPanel/>);

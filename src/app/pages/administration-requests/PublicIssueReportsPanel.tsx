@@ -21,6 +21,7 @@ export function PublicIssueReportsPanel(){
  const [filter,setFilter]=useState('');
  const [status,setStatus]=useState<'all'|SupportReport['status']>('all');
  const [selected,setSelected]=useState<string|null>(null);
+ const [draftRevision,setDraftRevision]=useState<string|null>(null);
  const [draftStatus,setDraftStatus]=useState<SupportReport['status']>('received');
  const [draftNote,setDraftNote]=useState('');
  const [loading,setLoading]=useState(false);
@@ -28,12 +29,16 @@ export function PublicIssueReportsPanel(){
  const [error,setError]=useState('');
  const [message,setMessage]=useState('');
  const refresh=useCallback(async()=>{
-   setLoading(true);setError('');
+   setLoading(true);setError('');setMessage('');
    try{
      const {reports}=await callOfficeCmsBridge<{reports:SupportReport[]}>('list-public-reports');
      if(!Array.isArray(reports))throw new Error('Invalid report list');
      setRows(reports);
-   }catch(e){setError('Unable to load reports: '+(e as Error).message);}
+   }catch(e){
+     // A failed verified read must not keep a previously authorized queue visible.
+     setRows([]);setSelected(null);setDraftRevision(null);setDraftNote('');
+     setError('Unable to load reports: '+(e as Error).message);
+   }
    finally{setLoading(false);}
  },[]);
  useEffect(()=>{void refresh();},[refresh]);
@@ -42,18 +47,22 @@ export function PublicIssueReportsPanel(){
    (!filter.trim()||[referenceFromId(row.id),row.category,row.details].some(value=>value.toLowerCase().includes(filter.trim().toLowerCase())))
  ),[filter,rows,status]);
  const current=rows.find(row=>row.id===selected)||null;
+ const revisionConflict=!!current&&current.updated_at!==draftRevision;
  const choose=(row:SupportReport)=>{
-   setSelected(row.id);setDraftStatus(row.status);setDraftNote(row.review_note||'');setError('');setMessage('');
+   if(saving||loading)return;
+   setSelected(row.id);setDraftRevision(row.updated_at);setDraftStatus(row.status);setDraftNote(row.review_note||'');setError('');setMessage('');
  };
  const save=async()=>{
-   if(!current||saving)return;
+   if(!current||saving||loading||revisionConflict||!draftRevision)return;
    setSaving(true);setError('');setMessage('');
    try{
      const {report:data}=await callOfficeCmsBridge<{report:SupportReport}>('review-public-report',{
-       reportId:current.id,expectedUpdatedAt:current.updated_at,status:draftStatus,note:draftNote.trim(),
+       reportId:current.id,expectedUpdatedAt:draftRevision,status:draftStatus,note:draftNote.trim(),
      });
      if(!data || data.id!==current.id || data.status!==draftStatus)throw new Error('Report review could not be confirmed.');
      setRows(prev=>prev.map(row=>row.id===data.id?data as SupportReport:row));
+     setDraftRevision(data.updated_at);
+     setDraftNote(data.review_note||'');
      setMessage('Status saved to TaxPay SQL.');
    }catch(e){setError('Could not save the review: '+(e as Error).message);}
    finally{setSaving(false);}
@@ -81,7 +90,7 @@ export function PublicIssueReportsPanel(){
      <table className="cms-reports__table">
        <thead><tr><th scope="col">Reference</th><th scope="col">Type</th><th scope="col">Received</th><th scope="col">Status</th><th scope="col">Details</th></tr></thead>
        <tbody>{visible.map(row=><tr key={row.id}>
-         <td><button type="button" aria-pressed={selected===row.id} onClick={()=>choose(row)}>{referenceFromId(row.id)}</button></td>
+         <td><button type="button" aria-pressed={selected===row.id} disabled={saving||loading} onClick={()=>choose(row)}>{referenceFromId(row.id)}</button></td>
          <td>{labelCategory[row.category]}</td>
          <td>{new Date(row.submitted_at).toLocaleString('en-BD')}</td>
          <td>{labelStatus[row.status]}</td>
@@ -92,6 +101,7 @@ export function PublicIssueReportsPanel(){
    {current&&<section className="cms-reports__review" aria-labelledby="cms-review-heading">
      <h3 id="cms-review-heading">Review {referenceFromId(current.id)}</h3>
      <p>{current.details}</p>
+     {revisionConflict&&<p role="alert">This report changed in another session. Select the report again to review its latest version before saving.</p>}
      <label htmlFor="cms-review-status">Review status
        <select id="cms-review-status" value={draftStatus} disabled={saving}
          onChange={e=>setDraftStatus(e.target.value as SupportReport['status'])}>
@@ -104,7 +114,7 @@ export function PublicIssueReportsPanel(){
      </label>
      <div className="cms-actions">
        <button type="button" onClick={()=>setSelected(null)} disabled={saving}>Close</button>
-       <button className="cms-primary" type="button" disabled={saving||loading}
+       <button className="cms-primary" type="button" disabled={saving||loading||revisionConflict}
          onClick={()=>void save()}>{saving?'Saving…':'Save review'}</button>
      </div>
    </section>}
