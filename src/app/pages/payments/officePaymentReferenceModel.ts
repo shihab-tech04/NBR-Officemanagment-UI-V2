@@ -180,10 +180,10 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
   return [complete(['Own tax','Facilitated tax','Mixed'],count(responsibility)),complete(['Signed-in','Walk-in'],count(access)),complete(['Single payment','Combined payment'],count(structure))];
 }
 
-/** The direct Super Admin endpoint is report-only. An empty correction partition
- * of that response does not establish a zero correction count. Do not widen
- * the caller's queue or use privileged reporting data in the UI. */
-export function overviewAuthorizedCorrections(queue:OfficeCorrectionQueue):OfficeCorrectionInquiry[]|null{
-  if(!queue.enabled||!queue.role||queue.role==='SUPER_ADMIN')return null;
-  return partitionOfficeCorrectionCases(queue.items).corrections;
+/** A direct Super Admin response can prove zero ordinary corrections only
+ * after its ordinary correction lane was read and validated. */
+export function overviewAuthorizedCorrections(queue:OfficeCorrectionQueue,parentIds?:ReadonlySet<string>):OfficeCorrectionInquiry[]|null{
+  if(!queue.enabled||!queue.role||(queue.role==='SUPER_ADMIN'&&!queue.ordinaryCorrectionsRead))return null;
+  return partitionOfficeCorrectionCases(queue.items).corrections.filter(item=>
+    !parentIds||(item.sourcePaymentId!==null&&parentIds.has(item.sourcePaymentId)));
 }

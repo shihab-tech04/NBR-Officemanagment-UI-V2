@@ -12,7 +12,7 @@ export type StoryPayment = {
     taxZone?:string;taxCircle?:string;receiptReference?:string;
     paymentChannel?:string;paymentMethod?:string;
     lines?:Array<{beneficiary?:string;amountMinor?:number;category?:string;assessmentYear?:string;authorizationId?:string;headId?:number;economicCode?:string;headNameEn?:string;serviceCode?:string;isWithholding?:boolean;totalAmount?:number;[key:string]:unknown}>;
-    allocations?:Array<{taxpayerTin?:string;taxpayerName?:string;headId?:number;amountMinor?:number;assessmentYear?:string;serviceCode?:string;isWithholding?:boolean}>;
+    allocations?:Array<{allocationId?:string;taxpayerTin?:string;taxpayerName?:string;headId?:number;amountMinor?:number;assessmentYear?:string;serviceCode?:string;isWithholding?:boolean}>;
     batchId?:string;batchItemId?:string;batchItemIndex?:number;batchItemCount?:number;
     receiptMobile?:string;noticeReference?:string;
     payerMode?:string;incomeTaxType?:string;travelRoute?:string;travelMode?:string;departurePort?:string;destination?:string;economicCode?:string;

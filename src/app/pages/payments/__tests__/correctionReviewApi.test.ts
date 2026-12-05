@@ -320,7 +320,7 @@ describe('WS04 direct ordinary correction routing',()=>{
  it('reads separate ordinary and report lanes and submits to the matching RPC',async()=>{
  const client=setupClient([{data:{role:'SUPER_ADMIN',items:[],nextCursor:null},error:null},{data:{role:'SUPER_ADMIN',items:[{...correction,caseKind:'CORRECTION_REVIEW',availableActions:['APPROVE','REJECT']}],nextCursor:null},error:null},{data:{messageId:'ordinary',queued:true},error:null}]);
  vi.mocked(isSharedAuditMode).mockReturnValue(false);vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
- await expect(listOfficeCorrectionInquiries()).resolves.toMatchObject({role:'SUPER_ADMIN',items:[{caseKind:'CORRECTION_REVIEW',availableActions:['APPROVE','REJECT']}]});
+ await expect(listOfficeCorrectionInquiries()).resolves.toMatchObject({role:'SUPER_ADMIN',ordinaryCorrectionsRead:true,items:[{caseKind:'CORRECTION_REVIEW',availableActions:['APPROVE','REJECT']}]});
  await expect(submitOfficeCorrectionDecision(correction.requestId,'APPROVE','Verified correction request','request','CORRECTION_REVIEW')).resolves.toMatchObject({queued:true});
  expect(client.rpc).toHaveBeenCalledWith('payment_v1_correction_officer_action',expect.objectContaining({p_action:'APPROVE'}));
  });

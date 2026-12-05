@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, CreditCard, FilePlus2, Landmark, ShieldAlert, Users, Wallet } from 'lucide-react';
-import { PaymentRecordList } from './PaymentRecordList';
+import { PaymentRecordList, type PaymentListPosition } from './PaymentRecordList';
 import { PaymentCategoryTag } from './PaymentCategoryTag';
 import { DynamicDetailsDrawer } from '../../components/drawers/DynamicDetailsDrawer';
 import { AppModal } from '../../components/modals/AppModal';
@@ -30,7 +30,7 @@ import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJ
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
 import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
-import { emptyOverviewFilters, filterOverviewLines, maskOverviewTin, overviewLines, overviewParents, safeOverviewName, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
+import { emptyOverviewFilters, filterOverviewLines, maskOverviewTin, overviewAuthorizedCorrections, overviewLines, overviewParents, safeOverviewName, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
@@ -156,7 +156,20 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const navigate = useNavigate();
   const location = useLocation();
   const current:PaymentPage = pages.includes(page as PaymentPage) ? page as PaymentPage : 'overview';
-  const [scopeYear,setScopeYear] = useState('all');
+  const [moduleScopeYear,setModuleScopeYear] = useState('all');
+  const profileRoute=current==='taxpayer-360'&&Boolean(taxpayerTin);
+  const profileView=location.state?.profileView;
+  const taxpayerTab=profileRoute?(profileView?.tab??'identity'):'identity';
+  const scopeYear=profileRoute?(profileView?.year??'all'):moduleScopeYear;
+  const updateProfileView=(tab:string,year:string)=>
+    navigate(location.pathname,{
+      replace:true,preventScrollReset:true,state:{...location.state,profileView:{tab,year}},
+    });
+  const setTaxpayerTab=(tab:string)=>updateProfileView(tab,scopeYear);
+  const setScopeYear=(year:string)=>{
+    if(profileRoute)void updateProfileView(taxpayerTab,year);
+    else setModuleScopeYear(year);
+  };
   // Overview and Transactions use different route components. Keep the
   // applied dashboard selection on its history entry so Back can restore it.
   const overviewFilters:OverviewFilters = location.state?.overviewFilters ?? emptyOverviewFilters;
@@ -164,6 +177,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const transactionOverviewFilters:OverviewFilters|null|undefined = current==='transactions' && !paymentId
     ? location.state?.transactionOverviewFilters
     : undefined;
+  const correctionOverviewFilters:OverviewFilters|undefined = current==='corrections'
+    ? location.state?.correctionOverviewFilters
+    : undefined;
+  const directoryPosition:PaymentListPosition=location.state?.directoryPosition??{page:1,pageSize:10,sort:''};
+  const updateDirectory=(directoryQuery:string,directoryPosition:PaymentListPosition)=>
+    navigate(location.pathname,{replace:true,preventScrollReset:true,state:{directoryQuery,directoryPosition}});
   const updateOverviewSelection=(filters:OverviewFilters,period:OverviewPeriod)=>
     navigate(location.pathname,{replace:true,preventScrollReset:true,state:{overviewFilters:filters,overviewPeriod:period}});
   const [paymentDataset,setPaymentDataset] = useState<'reference'|'scenarios'|'connected'>('reference');
@@ -207,7 +226,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [liveLoading,setLiveLoading] = useState(true);
   const [kpiOpen,setKpiOpen] = useState(true);
   const selectedTin=taxpayerTin??'';
-  const [taxpayerTab,setTaxpayerTab] = useState('identity');
   const [previewAccounts,setPreviewAccounts] = useState<OfficePreviewTaxpayer[]>([]);
   const [previewLoading,setPreviewLoading] = useState(false);
   const [previewError,setPreviewError] = useState('');
@@ -599,9 +617,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     __correctionInquiryId:item.requestId,
     __correctionAvailableActions:item.availableActions,
   }));
-  const taxpayerCorrectionIds=new Set(linkedJourneyCorrections
-    .filter(item=>toStoryTaxpayerPaymentRow(item.payment,selectedTin,scopeYear)!==null)
-    .map(item=>item.inquiry.requestId));
+  const taxpayerCorrectionIds=new Set(linkedTaxpayerCorrections(
+    linkedJourneyCorrections.map(item=>item.inquiry),storyPayments,selectedTin,scopeYear,
+  ).map(item=>item.inquiry.requestId));
   const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>taxpayerCorrectionIds.has(String(row.__correctionInquiryId)));
   // Never interleave illustrative cases with an operational correction queue.
   const correctionCaseIds=new Set(caseCategories.corrections.map(item=>item.requestId));
@@ -620,8 +638,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   }));
   const correctionReviewRows=[...localRecords.corrections,...pendingInitiationRows,
     ...officeCorrectionRows.filter(row=>correctionCaseIds.has(String(row.__correctionInquiryId)))];
+  const scopedCorrectionCases=correctionOverviewFilters&&!storyLoading&&!storyError
+    ? overviewAuthorizedCorrections(officeCorrectionQueue,new Set(
+      filterOverviewLines(overviewLines(storyPayments),correctionOverviewFilters).map(line=>line.parent.id)))
+    : null;
+  const scopedCorrectionIds=scopedCorrectionCases&&new Set(scopedCorrectionCases.map(item=>item.requestId));
+  const visibleCorrectionRows=correctionOverviewFilters
+    ? correctionReviewRows.filter(row=>scopedCorrectionIds?.has(String(row.__correctionInquiryId)))
+    : correctionReviewRows;
   const reportRows=officeCorrectionRows.filter(row=>reportCaseIds.has(String(row.__correctionInquiryId)));
-  const corrRows=correctionQueueTab==='reports'?reportRows:correctionReviewRows;
+  const corrRows=correctionQueueTab==='reports'?reportRows:visibleCorrectionRows;
   const incidentRows=localRecords.incidents;
   // No verified SQL-backed offline-event reader is connected; show only unsent drafts.
   const offlineRows=[...localRecords['offline-events']];
@@ -681,7 +707,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           state:Object.values(overviewFilters).some(Boolean)?{transactionOverviewFilters:overviewFilters}:null,
         });
       }}
-      onViewCorrections={()=>goto('corrections')} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
+      onViewCorrections={()=>navigate('/payments/corrections',{
+        state:Object.values(overviewFilters).some(Boolean)?{correctionOverviewFilters:overviewFilters}:null,
+      })} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
 
   </>;
   const transactions=()=> <>
@@ -712,9 +740,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     {previewError&&<p role="alert" className="table-page__desc">{previewError}</p>}
     {!previewLoading&&!previewError&&previewAccounts.length!==30&&<p role="alert" className="table-page__desc">{bnPreview?'করদাতা তালিকা অসম্পূর্ণ।':'Taxpayer directory incomplete.'}</p>}
     <PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={[...verifiedDirectoryRows,...taxpayerAccounts]}
-      search={{value:location.state?.directoryQuery??'',onChange:directoryQuery=>navigate(location.pathname,{
-        replace:true,preventScrollReset:true,state:{directoryQuery},
-      })}}
+      search={{value:location.state?.directoryQuery??'',onChange:directoryQuery=>
+        updateDirectory(directoryQuery,{...directoryPosition,page:1})}}
+      position={{value:directoryPosition,onChange:position=>updateDirectory(location.state?.directoryQuery??'',position)}}
       columns={[
         {type:'col',col:{key:'taxpayer_name',label:t('name'),truncate:'normal'}},
         {type:'col',col:{key:'tin',label:verifiedDirectoryRows.length?t('tin'):(bnPreview?'নমুনা টিআইএন':'Sample TIN'),truncate:'normal'}},
@@ -796,11 +824,11 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       {!officeCorrectionLoading&&!officeCorrectionError&&!officeCorrectionQueue.enabled&&<p className="table-page__desc" role="status">{t('officeCorrectionQueueUnavailable')}</p>}
       {officeCorrectionQueue.enabled&&!storyLoading&&!storyError&&<>
         <p className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')
-          ?'শুধু এই করদাতার নির্ভরযোগ্যভাবে সংযুক্ত পেমেন্টের সংশোধন আবেদন দেখানো হচ্ছে।'
-          :'Showing correction inquiries matched to this taxpayer through a reconciled payment reference only.'}</p>
+          ?'শুধু এই করদাতার সঙ্গে যাচাইকৃত সংশোধন আবেদন ও পেমেন্টের প্রতিবেদন দেখানো হচ্ছে।'
+          :'Only correction requests and payment reports verified for this taxpayer are shown.'}</p>
         {taxpayerCorrectionRows.length
-          ? table(keys.correction,taxpayerCorrectionRows,'corrections',[],correctionMapping)
-          : <p className="table-page__desc" role="status">{i18n.resolvedLanguage?.startsWith('bn')?'এই করদাতার জন্য সংযুক্ত সংশোধন আবেদন পাওয়া যায়নি।':'No correction inquiries were linked to this taxpayer.'}</p>}
+          ? table([...keys.correction,{type:'col',col:{key:'case_type',label:bnPreview?'আবেদনের ধরন':'Case type'}}],taxpayerCorrectionRows,'corrections',[],{...correctionMapping,meta:[...correctionMapping.meta,'case_type']})
+          : <p className="table-page__desc" role="status">{bnPreview?'এই করদাতার জন্য সংযুক্ত আবেদন বা প্রতিবেদন পাওয়া যায়নি।':'No linked correction requests or payment reports.'}</p>}
       </>}
       {(storyLoading||storyError)&&<p className="table-page__desc" role={storyError?'alert':'status'}>{storyError||t('loadingTaxpayers')}</p>}
     </> :
@@ -839,14 +867,24 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       <TabBar active={correctionQueueTab}
         onChange={value=>setCorrectionQueueTab(value==='reports'?'reports':'corrections')}
         tabs={[
-          {id:'corrections',label:(i18n.resolvedLanguage?.startsWith('bn')?'সংশোধনের আবেদন':'Correction requests')+' ('+correctionReviewRows.length+')'},
+          {id:'corrections',label:(bnPreview?'সংশোধনের আবেদন':'Correction requests')+' ('+(correctionOverviewFilters&&!scopedCorrectionIds?'—':visibleCorrectionRows.length)+')'},
           {id:'reports',label:(i18n.resolvedLanguage?.startsWith('bn')?'পেমেন্টের প্রতিবেদন':'Payment reports')+' ('+reportRows.length+')'},
         ]}/>
     </div>
+    {correctionOverviewFilters&&correctionQueueTab==='corrections'&&<div className="table-page__actions">
+      <SecondaryButton size="sm" onClick={()=>navigate(location.pathname,{replace:true,state:null})}>
+        {bnPreview?'সব সংশোধন আবেদন দেখুন':'Show all correction requests'}
+      </SecondaryButton>
+    </div>}
+    {correctionOverviewFilters&&correctionQueueTab==='corrections'&&!scopedCorrectionIds&&
+      <p className="table-page__desc" role="status">{storyLoading||officeCorrectionLoading
+        ?(bnPreview?'সংশোধন আবেদন লোড হচ্ছে…':'Loading correction requests…')
+        :(bnPreview?'নির্বাচিত পেমেন্টের সংশোধন আবেদন উপলভ্য নয়।':'Correction requests for the selected payments are unavailable.')}</p>}
     <p className="table-page__desc" role="note">{correctionQueueTab==='reports'
       ?(i18n.resolvedLanguage?.startsWith('bn')
         ?'শুধু করদাতার করা অনাকাঙ্ক্ষিত পেমেন্টের রিপোর্ট। এগুলো যাচাই বা আর্থিক সংশোধনের প্রমাণ নয়।'
         :'Recipient-reported unsolicited payments only. Reports are not proof of verified ownership, settlement or financial correction.')
+      :correctionOverviewFilters?(bnPreview?'ড্যাশবোর্ডে নির্বাচিত পেমেন্টের সংশোধন আবেদন।':'Correction requests for payments selected on the dashboard.')
       :(i18n.resolvedLanguage?.startsWith('bn')
         ?'এখানে শুধু সংযুক্ত সংশোধন আবেদন ও এই সেশনে তৈরি খসড়া দেখানো হচ্ছে। খসড়া SQL বা করদাতা পোর্টালে জমা হয়নি।'
         :'Only connected correction inquiries and drafts from this session are listed. Drafts are not submitted to SQL or the taxpayer portal.')}</p>

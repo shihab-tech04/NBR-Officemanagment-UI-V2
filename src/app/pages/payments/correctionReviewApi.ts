@@ -54,6 +54,7 @@ export type OfficeCorrectionQueue = {
   enabled: boolean;
   role: "MAKER" | "REVIEWER" | "APPROVER" | "SUPER_ADMIN" | null;
   items: OfficeCorrectionInquiry[];
+  ordinaryCorrectionsRead?: true;
 };
 
 const validActions = new Set<CorrectionReviewAction>([
@@ -268,7 +269,9 @@ export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQ
     }
     if(!complete)throw new Error("Correction history exceeds the safe retrieval limit");
   }
-  return {enabled:true,role,items};
+  // Direct reads must complete and validate the ordinary lane before a
+  // dashboard can distinguish an empty correction queue from report-only data.
+  return {enabled:true,role,items,...(direct?{ordinaryCorrectionsRead:true as const}:{})};
 }
 
 export async function submitOfficeCorrectionDecision(

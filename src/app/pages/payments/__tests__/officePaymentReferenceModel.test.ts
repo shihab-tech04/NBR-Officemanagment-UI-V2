@@ -114,5 +114,11 @@ describe('Overview correction queue scope',()=>{
      expect(overviewAuthorizedCorrections({enabled:true,role,items:[]})).toEqual([]);
      expect(overviewAuthorizedCorrections({enabled:true,role,items:[correction,report]})).toEqual([correction]);
    }
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',ordinaryCorrectionsRead:true,items:[report]})).toEqual([]);
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',ordinaryCorrectionsRead:true,items:[report,correction]})).toEqual([correction]);
+   const mixed={enabled:true,role:'SUPER_ADMIN' as const,ordinaryCorrectionsRead:true as const,
+     items:[report,correction,{...correction,requestId:'c2',sourcePaymentId:'b'}]};
+   expect(overviewAuthorizedCorrections(mixed,new Set(['a']))).toEqual([correction]);
+   expect(overviewAuthorizedCorrections(mixed,new Set())).toEqual([]);
  });
 });

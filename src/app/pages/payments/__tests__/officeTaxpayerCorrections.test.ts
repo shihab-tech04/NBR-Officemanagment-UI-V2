@@ -63,4 +63,19 @@ describe('Taxpayer 360 authorized correction-case linking',()=>{
     expect(linkedTaxpayerCorrections([inquiry],[{...payment,amountMinor:5001}],'001234567890')).toEqual([]);
     expect(linkedTaxpayerCorrections([inquiry,inquiry],[payment],'001234567890')).toHaveLength(1);
   });
+  it('matches targeted corrections and reports only to the exact allocation, taxpayer and year',()=>{
+    const allocated={...payment,details:{...payment.details,allocations:payment.details!.allocations!.map((line,index)=>({
+      ...line,allocationId:index?'allocation-b':'allocation-a',
+    }))}};
+    const target={...inquiry,sourcePaymentId:payment.id,sourcePaymentKind:'TAXPAY_STORY_PAYMENT' as const,targetAllocationId:'allocation-b'};
+    const report={...target,caseKind:'UNSOLICITED_PAYMENT_REPORT' as const};
+    for(const item of [target,report]){
+      expect(linkedTaxpayerCorrections([item],[allocated],'001234567890')).toEqual([]);
+      expect(linkedTaxpayerCorrections([item],[allocated],'009876543210','2026-27')).toEqual([]);
+      expect(linkedTaxpayerCorrections([item],[allocated],'009876543210','2025-26')).toHaveLength(1);
+    }
+    expect(linkedTaxpayerCorrections([{...report,targetAllocationId:null}],[allocated],'009876543210')).toEqual([]);
+    expect(linkedTaxpayerCorrections([{...report,sourcePaymentId:null,sourcePaymentKind:null}],[allocated],'009876543210')).toEqual([]);
+    expect(linkedTaxpayerCorrections([report],[allocated,payment],'009876543210')).toEqual([]);
+  });
 });
