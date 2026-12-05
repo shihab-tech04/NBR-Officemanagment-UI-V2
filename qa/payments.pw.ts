@@ -801,10 +801,12 @@ test('Office taxpayer registration UI clears identity on account switch and refr
  // Keep the record selection aligned with the new session's selected TIN;
  // stale A must stay cleared while the B profile request remains in flight.
  await page.evaluate(tin=>{
-   window.history.pushState({},'',`/payments/taxpayer-360/${encodeURIComponent(tin)}`);
+   const nextPath='/payments/taxpayer-360/'+encodeURIComponent(String(tin));
+   window.history.pushState({},'',nextPath);
    window.dispatchEvent(new PopStateEvent('popstate'));
  },tinB);
- await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tinB+'
+ expect(page.url()).toContain('/payments/taxpayer-360/'+tinB);
+ await expect(heading).toHaveText('—');
  holdB=false;
  releaseB();
  await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
