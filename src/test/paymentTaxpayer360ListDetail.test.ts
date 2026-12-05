@@ -51,7 +51,8 @@ describe('Office taxpayer register/detail navigation',()=>{
   it('derives preview directory from V2 SQL and reconciles linked payments from Office SQL',()=>{
     expect(module).toContain('getOfficePreviewTaxpayers');
     expect(module).toContain('previewAccounts.map(preview=>');
-    expect(module).toContain("toStoryTaxpayerPaymentRow(payment,preview.sampleTin,'all')");
+    expect(module).toContain("directoryRecord(preview.sampleTin,");
+    expect(module).toContain("toStoryTaxpayerPaymentRow(payment,tin,'all')");
     expect(module).toContain("storyPayments.map(toStoryPaymentRow)");
     expect(module).not.toContain('Connected SQL simulation profile (no official tax credit)');
   });

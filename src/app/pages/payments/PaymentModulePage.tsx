@@ -30,7 +30,7 @@ import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJ
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
 import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
-import { emptyOverviewFilters, filterOverviewLines, overviewLines, overviewParents, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
+import { emptyOverviewFilters, filterOverviewLines, maskOverviewTin, overviewLines, overviewParents, safeOverviewName, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
@@ -143,7 +143,7 @@ const moduleDrafts:Record<'corrections'|'incidents'|'offline-events',TableRow[]>
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'] as const;
 type PaymentPage = typeof pages[number];
 type DraftKind = 'corrections' | 'incidents' | 'offline-events';
-type Details = { title:string; record:TableRow } | null;
+type Details = { title:string; record:TableRow; taxpayerScope?:string } | null;
 const firstDraft = { outcome:'', tin:'', type:'', ay:'', component:'', reduces:'', amount:'', reference:'', source:'', reason:'', evidence:'', noticed:'', altContact:'', nid:'', mobile:'' };
 
 export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;taxpayerTin?:string;paymentId?:string}) {
@@ -206,8 +206,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [liveError,setLiveError] = useState('');
   const [liveLoading,setLiveLoading] = useState(true);
   const [kpiOpen,setKpiOpen] = useState(true);
-  const [selectedTin,setSelectedTin] = useState<string>(taxpayerTin??'');
-  useEffect(()=>{setSelectedTin(taxpayerTin??'');},[taxpayerTin]);
+  const selectedTin=taxpayerTin??'';
   const [taxpayerTab,setTaxpayerTab] = useState('identity');
   const [previewAccounts,setPreviewAccounts] = useState<OfficePreviewTaxpayer[]>([]);
   const [previewLoading,setPreviewLoading] = useState(false);
@@ -237,7 +236,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const {profiles:registrationProfiles,loading:registrationLoading,error:registrationError}=
     useOfficeTaxpayerRegistrationCache(current==='taxpayer-360');
   const [analyticsTab,setAnalyticsTab] = useState('insights');
-  const [details,setDetails] = useState<Details>(null);
+  const taxpayerDetailsScope=current==='taxpayer-360'&&selectedTin?selectedTin+':'+scopeYear:undefined;
+  const [storedDetails,setDetails] = useState<Details>(null);
+  const details=storedDetails?.taxpayerScope===taxpayerDetailsScope?storedDetails:null;
+  useEffect(()=>{
+    if(storedDetails?.taxpayerScope&&storedDetails.taxpayerScope!==taxpayerDetailsScope)setDetails(null);
+  },[storedDetails,taxpayerDetailsScope]);
   const [paymentLinkUnavailable,setPaymentLinkUnavailable]=useState(false);
   const handledPaymentLink=useRef<string|null>(null);
   useEffect(()=>{
@@ -337,7 +341,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     return()=>{active=false;window.clearInterval(timer);};
   },[current,correctionRefreshKey,selectedTin,taxpayerTab]);
   const goto = (id:PaymentPage) => navigate(`/payments/${id}`);
-  const view = (record:TableRow,title:string) => setDetails({record,title});
+  const view = (record:TableRow,title:string) => setDetails({record,title,taxpayerScope:taxpayerDetailsScope});
   const closeTransactionDetails=()=>{
     setDetails(null);
     if(paymentId)navigate('/payments/transactions',{replace:true});
@@ -451,17 +455,23 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   // including those without payments. Payments remain scoped by their source
   // allocations, never guessed from a taxpayer name or a displayed sample TIN.
   const bnPreview=i18n.resolvedLanguage?.startsWith('bn')??false;
-  const taxpayerAccounts=previewAccounts.map(preview=>{
-    const own=storyPayments.filter(payment=>toStoryTaxpayerPaymentRow(payment,preview.sampleTin,'all')!==null);
+  const directoryRecord=(tin:string,name:string,displayTin:string)=>{
+    const own=storyPayments.filter(payment=>toStoryTaxpayerPaymentRow(payment,tin,'all')!==null);
     const latest=own.map(payment=>payment.createdAt).filter(date=>Number.isFinite(Date.parse(date)))
       .sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
     return {
-      key:preview.sampleTin,tin:preview.sampleTin,
-      taxpayer_name:bnPreview?preview.nameBn:preview.nameEn,
+      key:tin,tin:displayTin,taxpayer_name:name,
       records:storyLoading||storyError?'—':own.length,
       last_activity:storyLoading||storyError?'—':latest?displayEventDate(latest):'—',
+      sort_date:storyLoading||storyError||!latest?null:Date.parse(latest),
     };
-  });
+  };
+  const taxpayerAccounts=previewAccounts.map(preview=>
+    directoryRecord(preview.sampleTin,bnPreview?preview.nameBn:preview.nameEn,preview.sampleTin));
+  const verifiedDirectoryRows=current!=='taxpayer-360'||taxpayerTin||registrationLoading||registrationError?[]:registrationProfiles
+    .filter(profile=>Boolean(resolveVerifiedOfficeLedgerTin(profile.tin,null,profile)))
+    .map(profile=>directoryRecord(profile.tin,
+      safeOverviewName(profile.profile.taxpayerName??undefined)||t('unknown'),maskOverviewTin(profile.tin)));
   const selectedPreview=previewAccounts.find(item=>item.sampleTin===selectedTin);
   const cachedRegistrationProfile=registrationProfiles.find(p=>selectedPreview
     ?p.accountId===selectedPreview.accountId:p.tin===selectedTin);
@@ -691,7 +701,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   </>;
   const taxpayer=()=> !taxpayerTin ? <>
     {toolbar(t('taxpayer360'))}
-    <p className="table-page__desc">{t('taxpayerRegisterScope')}</p>
+    <p className="table-page__desc">{verifiedDirectoryRows.length
+      ?t('taxpayerRegisterVerifiedScope')
+      :t('taxpayerRegisterScope')}</p>
     {storyLoading && <p role="status" className="table-page__desc">{t('loadingTaxpayers')}</p>}
     {storyError && <p role="alert" className="table-page__desc">{storyError}</p>}
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}
@@ -699,16 +711,22 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     {previewLoading&&<p role="status" className="table-page__desc">{bnPreview?'করদাতাদের তালিকা লোড হচ্ছে…':'Loading all 30 Taxpayer accounts…'}</p>}
     {previewError&&<p role="alert" className="table-page__desc">{previewError}</p>}
     {!previewLoading&&!previewError&&previewAccounts.length!==30&&<p role="alert" className="table-page__desc">{bnPreview?'করদাতা তালিকা অসম্পূর্ণ।':'Taxpayer directory incomplete.'}</p>}
-    <PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={taxpayerAccounts}
+    <PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={[...verifiedDirectoryRows,...taxpayerAccounts]}
+      search={{value:location.state?.directoryQuery??'',onChange:directoryQuery=>navigate(location.pathname,{
+        replace:true,preventScrollReset:true,state:{directoryQuery},
+      })}}
       columns={[
         {type:'col',col:{key:'taxpayer_name',label:t('name'),truncate:'normal'}},
-        {type:'col',col:{key:'tin',label:bnPreview?'নমুনা টিআইএন':'Sample TIN',truncate:'normal'}},
+        {type:'col',col:{key:'tin',label:verifiedDirectoryRows.length?t('tin'):(bnPreview?'নমুনা টিআইএন':'Sample TIN'),truncate:'normal'}},
         {type:'col',col:{key:'records',label:t('linkedPaymentRecords'),truncate:'normal'}},
         {type:'col',col:{key:'last_activity',label:t('colDate'),truncate:'normal'}}
       ]} mobileMapping={{primary:'taxpayer_name',identifier:'tin',meta:['records'],date:'last_activity'}}
-      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.tin??'')))}/>
+      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.key??'')),{state:{fromTaxpayerDirectory:true}})}/>
   </> : <>
-    <SecondaryButton size="sm" onClick={()=>navigate('/payments/taxpayer-360')}>{t('backToTaxpayers')}</SecondaryButton>
+    <SecondaryButton size="sm" onClick={()=>{
+      if(location.state?.fromTaxpayerDirectory)void navigate(-1);
+      else void navigate('/payments/taxpayer-360');
+    }}>{t('backToTaxpayers')}</SecondaryButton>
     {toolbar(t('taxpayer360'))}
     <p className="table-page__desc">{t('taxpayerDetailScope')}</p>
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}

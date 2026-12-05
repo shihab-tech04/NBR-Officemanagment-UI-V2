@@ -244,6 +244,7 @@
   "demoMixedData": "Mixed-payment records",
   "taxpayerRegister": "Taxpayers",
   "taxpayerRegisterScope": "Select a taxpayer from synchronized sample payment records. These records are not verified identities, returns or tax credits.",
+  "taxpayerRegisterVerifiedScope": "Verified registrations show a masked TIN. Preview accounts show a sample TIN.",
   "loadingTaxpayers": "Loading linked taxpayer records…",
   "linkedPaymentRecords": "Linked payment records",
   "backToTaxpayers": "Back to taxpayers",

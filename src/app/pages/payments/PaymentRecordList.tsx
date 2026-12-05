@@ -31,15 +31,19 @@ type Props = {
   filters?: FilterDef[]; mobileMapping?: MobileCardMapping;
   kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers';
   onOpen: (record: TableRow) => void;
+  search?: {value:string;onChange:(value:string)=>void};
   overview?: {onFilter:()=>void;filterOpen:boolean;onViewAll:()=>void;exportColumns?:ColDef[];hasActiveFilters?:boolean};
 };
 
 /** Standard Office Management table + filter workflow, Payment-configured. */
-export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, onOpen, overview }: Props) {
+export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, onOpen, overview, search }: Props) {
   const { t } = useTranslation('payment');
   const { t: tc } = useTranslation('common');
   const { isDesktop } = useUIState();
-  const [query, setQuery] = useState('');
+  const [localQuery, setLocalQuery] = useState('');
+  const query=search?.value??localQuery;
+  const setQuery=search?.onChange??setLocalQuery;
+  const isDirectory=kind==='taxpayers';
   const [showFilters, setShowFilters] = useState(false);
   const [draftFilters, setDraftFilters] = useState<Record<string,string>>({});
   const [applied, setApplied] = useState<Record<string,string>>({});
@@ -50,15 +54,16 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const filtered = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
     const filteredRows = rows.filter(row => {
-      if (search && !Object.values(row).some(val => String(val ?? '').toLocaleLowerCase().includes(search))) return false;
+      if (search && !Object.entries(row).some(([key,val]) => !key.startsWith('sort_') && String(val ?? '').toLocaleLowerCase().includes(search))) return false;
       return Object.entries(applied).every(([key,value]) => paymentFilterMatches(row,key,value));
     });
     if (!sort) return filteredRows;
     const desc = sort.startsWith('-');
     const key = desc ? sort.slice(1) : sort;
     return [...filteredRows].sort((a,b) => {
-      if(key==='date') {
-        const left=overview&&typeof a.sort_date==='number'&&Number.isFinite(a.sort_date)?a.sort_date:paymentDateOrdinal(a.date), right=overview&&typeof b.sort_date==='number'&&Number.isFinite(b.sort_date)?b.sort_date:paymentDateOrdinal(b.date);
+      if(key==='date'||key==='last_activity') {
+        const dateValue=(row:TableRow)=>typeof row.sort_date==='number'&&Number.isFinite(row.sort_date)?row.sort_date:paymentDateOrdinal(row[key]);
+        const left=dateValue(a),right=dateValue(b);
         if(left===null)return right===null?0:1;
         if(right===null)return -1;
         return (left-right)*(desc?-1:1);
@@ -91,24 +96,27 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const sortedKey = sort.replace(/^-/, '');
   const sortDirection = sort.startsWith('-') ? 'descending' as const : 'ascending' as const;
   const sortColumn = (key:string) => setSort(current => {
-    if (key === 'date') {
+    if (key === 'date'||key==='last_activity') {
       // Newest → oldest → default; don't skip the ascending state.
-      if (current === '-date') return 'date';
-      if (current === 'date') return '';
-      return '-date';
+      if (current === '-'+key) return key;
+      if (current === key) return '';
+      return '-'+key;
     }
     if(current === key) return '-' + key;
     if(current === '-' + key) return '';
     return key;
   });
   const hasActiveFilters = Object.values(applied).some(value=>Boolean(value)&&value!=='All') || (!isDesktop && !!sort);
-  const sortOptions = (kind === 'transactions' || kind === 'taxpayers')
+  const sortOptions = isDirectory
+    ? ['', '-last_activity','last_activity','taxpayer_name','-taxpayer_name']
+    : kind === 'transactions'
     ? ['', '-date','date','taxpayer_name','-taxpayer_name','amount','-amount']
     : kind === 'incidents'
       ? ['', '-date','date','taxpayer','-taxpayer','id','-id']
       : ['', 'taxpayer','-taxpayer','id','-id','amount','-amount'];
   const sortOptionKeys:Record<string,string>={
     '':'paymentSort.default','-date':'paymentSort.newest','date':'paymentSort.oldest',
+    '-last_activity':'paymentSort.newest','last_activity':'paymentSort.oldest',
     taxpayer:'paymentSort.taxpayerAsc','-taxpayer':'paymentSort.taxpayerDesc',
     taxpayer_name:'paymentSort.taxpayerAsc','-taxpayer_name':'paymentSort.taxpayerDesc',
     id:'paymentSort.recordAsc','-id':'paymentSort.recordDesc',
@@ -124,7 +132,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
       <div className="table-card__toolbar">
         <div className="table-card__title-group"><h2 className="table-card__title">{title}</h2><span className="table-card__count" aria-live="polite">{filtered.length} {t('records')}</span></div>
         <div className="table-card__search-wrapper"><AppSearchField value={query} onChange={setQuery} label={searchLabel} placeholder={searchLabel} size="compact" clearable/></div>
-        {(filters.length > 0||overview) && <button type="button" className={`table-card__toolbar-btn${(overview?.filterOpen??showFilters)?' table-card__toolbar-btn--active':''}`} onClick={overview?.onFilter??toggle} aria-expanded={overview?.filterOpen??showFilters}>
+        {(filters.length > 0||overview||(isDirectory&&!isDesktop)) && <button type="button" className={`table-card__toolbar-btn${(overview?.filterOpen??showFilters)?' table-card__toolbar-btn--active':''}`} onClick={overview?.onFilter??toggle} aria-expanded={overview?.filterOpen??showFilters}>
           <Filter size={13} aria-hidden="true"/>{t('filters')}
         </button>}
         <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(kind,overview?.exportColumns??columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
@@ -138,7 +146,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
       <div className="table-card__pagination"><Pagination page={visiblePage} total={filtered.length} perPage={pageSize} onPage={setPage}
         perPageOptions={[5,10,20,50]} onPerPageChange={setPageSize}/>{overview&&<button className="table-card__toolbar-btn" type="button" onClick={overview.onViewAll}>{t('viewAll',{defaultValue:t('transactions')})}</button>}</div>
     </section>
-    {!isDesktop && filters.length > 0 && <MobileFilterOverlay isOpen={showFilters} filters={mobileFilters} values={draftFilters}
+    {!isDesktop && (filters.length > 0||isDirectory) && <MobileFilterOverlay isOpen={showFilters} filters={mobileFilters} values={draftFilters}
       onChange={change} onApply={apply} onReset={reset} onClose={()=>setShowFilters(false)}/>}
   </>;
 }

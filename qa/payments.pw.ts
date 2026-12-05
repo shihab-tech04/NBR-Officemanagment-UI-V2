@@ -173,6 +173,38 @@ test('mobile transaction cards have an explicit View Details action', async({pag
   await expect(page.getByText('00000000-0000-4000-8000-000000000001').last()).toBeVisible();
 });
 
+test('Taxpayer directory restores a TIN search after viewing a profile',async({page})=>{
+  await page.route('**/rest/v1/sim_payment_users?*',route=>route.fulfill({json:Array.from({length:30},(_,index)=>{
+    const number=index+1;
+    const role=number===3||(number>10&&number%7===0)?'WITHHOLDING_AGENT'
+      :number===2||(number>10&&number%5===0)?'TAXPAYER_CORPORATE'
+      :'TAXPAYER_INDIVIDUAL';
+    return {id:'user'+number,role_code:role};
+  })}));
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto('/payments/taxpayer-360');
+  const tin='9000000000030';
+  const search=page.getByRole('searchbox',{name:'Search by taxpayer name or TIN'});
+  const directory=page.getByRole('region',{name:'Taxpayers'});
+  await expect(directory.locator('.table-card__count')).toContainText('30 records');
+  await search.fill(tin);
+  const rows=directory.locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('button',{name:'View Details'}).click();
+  await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tin+'$'));
+  await page.getByRole('button',{name:'Back to taxpayers'}).click();
+  await expect(search).toHaveValue(tin);
+  await expect(rows).toHaveCount(1);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tin+'$'));
+  await page.goBack();
+  await expect(search).toHaveValue(tin);
+  await page.setViewportSize({width:390,height:844});
+  await expect(search).toHaveValue(tin);
+  await directory.getByRole('button',{name:'Filter',exact:true}).click();
+  await expect(page.getByRole('combobox',{name:'Sort'})).toBeVisible();
+});
+
 test('Taxpayer 360 table opens full detail; unverified credits are never fabricated', async({page})=>{
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/payments/taxpayer-360');
@@ -192,6 +224,22 @@ test('Taxpayer 360 table opens full detail; unverified credits are never fabrica
   await page.getByRole('button',{name:'Back to taxpayers'}).click();
   await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360$'));
 });
+
+test('Taxpayer profile closes the prior transaction detail when its TIN changes',async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto('/payments/taxpayer-360/1111111111111');
+  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.locator('.payment-module__table-card tbody tr').first().getByRole('button',{name:'View Details'}).click();
+  const priorReference=page.getByText(submittedPayments[0].id,{exact:true}).last();
+  await expect(priorReference).toBeVisible();
+  await page.evaluate(()=>{
+    window.history.pushState({},'','/payments/taxpayer-360/2222222222222');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/payments\/taxpayer-360\/2222222222222$/);
+  await expect(priorReference).toHaveCount(0);
+});
+
 // Payment-specific acceptance: rendered compact filters, translated column
 // headings and meaningful sort values, checked against actual DOM geometry.
 for(const width of [1704,1440,1280]) {
@@ -757,7 +805,7 @@ test('Office taxpayer registration UI clears identity on account switch and refr
    const tin=owner===uidA?tinA:tinB;
    Object.assign(fields,{
      tin,taxpayerName:name,taxpayerStatus:'Active',tinType:'Individual',
-     taxesCircle:'Circle 1',taxesZone:'Zone 1',source:'SYNTHETIC',
+     taxesCircle:'Circle 1',taxesZone:'Zone 1',source:owner===uidA?'NBR_TIN':'SYNTHETIC',
      sourceUpdatedAt:revision===1?'2026-12-05T10:00:00Z':'2026-12-05T11:00:00Z'
    });
    return {accountId:owner===uidA?'user1':'user2',tin,revision,
@@ -791,7 +839,12 @@ test('Office taxpayer registration UI clears identity on account switch and refr
    })});
  });
  await page.setViewportSize({width:1280,height:800});
- await page.goto('/payments/taxpayer-360/'+tinA);
+ await page.goto('/payments/taxpayer-360');
+ const verifiedRow=page.getByRole('row').filter({hasText:'Taxpayer A verified profile'});
+ await expect(verifiedRow).toContainText('577******798');
+ await expect(verifiedRow).not.toContainText(tinA);
+ await verifiedRow.getByRole('button',{name:'View Details'}).click();
+ await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tinA+'$'));
  const heading=page.locator('.payment-module__identity h2');
  await expect(heading).toHaveText('Taxpayer A verified profile',{timeout:20000});
 
