@@ -15,21 +15,19 @@ import {useUIState} from '../../hooks/useUI';
 import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewAuthorizedCorrections,overviewHeadLabel,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
 import type {ColDef,FilterDef,TableRow} from '../modulePageUtils';
 
-type Props={payments:readonly StoryPayment[];year:string;onSelectYear:(v:string)=>void;language:'en'|'bn';loading:boolean;error:string;showSummary:boolean;formatCount:(n:number)=>string;formatDate:(v:string)=>string;onOpenPayment:(row:TableRow)=>void;onViewTransactions:()=>void;onViewCorrections:()=>void;onRetry:()=>void};
+type Props={payments:readonly StoryPayment[];filters:OverviewFilters;onChangeFilters:(filters:OverviewFilters)=>void;period:OverviewPeriod;onChangePeriod:(period:OverviewPeriod)=>void;language:'en'|'bn';loading:boolean;error:string;showSummary:boolean;formatCount:(n:number)=>string;formatDate:(v:string)=>string;onOpenPayment:(row:TableRow)=>void;onViewTransactions:()=>void;onViewCorrections:()=>void;onRetry:()=>void};
 const palette=['var(--chart-1)','var(--chart-2)','var(--chart-3)','var(--chart-4)','var(--chart-5)'];
 const serviceColors:Record<string,string>={OTHER_TAX_PAYMENT:palette[0],TAX_WITH_RETURN:palette[1],TRAVEL_TAX:palette[2],GIFT_TAX:palette[3]};
 const periods:OverviewPeriod[]=['daily','weekly','monthly','yearly'];
 const uniq=(values:string[])=>[...new Set(values.filter(Boolean))].sort();
 const recorded=(v:unknown)=>typeof v==='string'?v.trim():'';
-export function OfficePaymentReferenceOverview({payments,year,onSelectYear,language,loading,error,showSummary,formatCount,formatDate,onOpenPayment,onViewTransactions,onViewCorrections,onRetry}:Props){
+export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters:setFilters,period,onChangePeriod:setPeriod,language,loading,error,showSummary,formatCount,formatDate,onOpenPayment,onViewTransactions,onViewCorrections,onRetry}:Props){
   const bn=language==='bn',t=(en:string,be:string)=>bn?be:en;
   const {isDesktop}=useUIState();
   const [filterOpen,setFilterOpen]=useState(false);
   const scrollToFilters=useRef(false);
   useEffect(()=>{if(filterOpen&&isDesktop&&scrollToFilters.current){document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});scrollToFilters.current=false;}},[filterOpen,isDesktop]);
-  const [filters,setFilters]=useState<OverviewFilters>(()=>({...emptyOverviewFilters,year:year==='all'?'':year}));
   const [draft,setDraft]=useState(filters);
-  const [period,setPeriod]=useState<OverviewPeriod>('daily');
   const [corrections,setCorrections]=useState<OfficeCorrectionInquiry[]|null>(null);
   const [correctionLoading,setCorrectionLoading]=useState(true);
   useEffect(()=>{
@@ -124,10 +122,10 @@ export function OfficePaymentReferenceOverview({payments,year,onSelectYear,langu
     {key:'to',label:t('To date','শেষ তারিখ'),type:'date',error:dateInvalid?t('To date must be on or after From date.','শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না।'):undefined},
   ];
   const changeDraft=(key:string,value:string)=>setDraft(prev=>({...prev,[key]:value,...(key==='zone'?{circle:''}:key==='service'?{head:''}:{})}));
-  const apply=()=>{if(dateInvalid)return;setFilters({...draft});onSelectYear(draft.year||'all');setFilterOpen(false);};
-  const selectYear=(value:string)=>{const next={...filters,year:value};setFilters(next);setDraft(next);onSelectYear(value||'all');};
+  const apply=()=>{if(dateInvalid)return;setFilters({...draft});setFilterOpen(false);};
+  const selectYear=(value:string)=>{const next={...filters,year:value};setFilters(next);setDraft(next);};
   const changeFilter=()=>{if(!filterOpen)setDraft(filters);setFilterOpen(v=>!v);};
-  const clear=()=>{setDraft({...emptyOverviewFilters});setFilters({...emptyOverviewFilters});onSelectYear('all');setFilterOpen(false);};
+  const clear=()=>{setDraft({...emptyOverviewFilters});setFilters({...emptyOverviewFilters});setFilterOpen(false);};
   const exportAnalytics=()=>{
     const reportColumns:ColDef[]=[{type:'col',col:{key:'dimension',label:t('Dimension','বিভাগ')}},{type:'col',col:{key:'name',label:t('Category','শ্রেণি')}},{type:'col',col:{key:'count',label:t('Transactions','লেনদেন')}},{type:'col',col:{key:'amount',label:t('Recorded amount (৳)','নথিভুক্ত পরিমাণ (৳)')}}];
     const records:TableRow[]=[];

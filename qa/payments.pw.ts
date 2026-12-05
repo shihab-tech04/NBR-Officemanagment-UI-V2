@@ -703,6 +703,16 @@ test('reference Overview uses the source feed, scopes global filters and opens e
   await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(3);
   await expect(root.locator('.stat-card').nth(1)).toHaveAttribute('aria-label','Total transactions: 3');
   await expect(analytics.locator('.applied-chips')).toBeVisible();
+  await root.getByRole('button',{name:'Total transactions: 3'}).click();
+  const transactions=page.getByTestId('payment-transactions');
+  await expect(transactions.locator('.card-table tbody tr')).toHaveCount(3);
+  await transactions.getByRole('button',{name:'Show all transactions'}).click();
+  await expect(transactions.locator('.card-table tbody tr')).toHaveCount(5);
+  await expect(transactions.getByRole('button',{name:'Show all transactions'})).toHaveCount(0);
+  await page.goBack();
+  await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(3);
+  await expect(analytics.getByRole('button',{name:'Weekly',exact:true})).toHaveAttribute('aria-pressed','true');
+  await expect(analytics.locator('.applied-chips')).toBeVisible();
   await analytics.getByRole('button',{name:'Clear all',exact:true}).click();
   await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(5);
   await root.locator('.office-ref-activity .card-table tbody tr').first().getByRole('button',{name:'View Details'}).click();
