@@ -11,6 +11,7 @@ import {verifiedGiftDetails} from './story1PaymentPresentation';
 import { OfficeReceiptModal } from './OfficeReceiptModal';
 import { OfficePaymentCertificateModal } from './OfficePaymentCertificateModal';
 import { officeCertificateReceipt } from './officeCertificateProjection';
+import { OfficeAllocationTable } from './OfficeAllocationTable';
 import { loadGuardedOfficeChallanRemarks, officeChallanRemarksRowValue, supportsOfficeChallanRemarks } from './officeChallanRemarks';
 
 type Props = { row: TableRow | null; source: StoryPayment | null; scopeTin?:string; scopeYear?:string; onClose: () => void };
@@ -185,7 +186,9 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onCl
       </li>}
     </ol>
   ) : key === 'allocation_items' ? (
-    <div className="office-shared-allocation-list">
+    source?.service!=='TRAVEL_TAX'
+      ? <OfficeAllocationTable items={receiptItems} language={language} total={info.amount} showAuthorization/>
+      : <div className="office-shared-allocation-list">
       {receiptItems.map((item, index) => (
         <div className="office-shared-allocation-list__item" key={index}>
           <p><strong>{item.taxpayer}</strong><strong>{officeMoney(item.amountMinor, language)}</strong></p>
@@ -220,7 +223,7 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onCl
           : <p role="alert" className="text-sm text-red-700">{label(
               'Payment allocation mismatch — receipt unavailable','পেমেন্টের বরাদ্দ মেলেনি — রসিদ অনুপলব্ধ')}</p>}
       />
-      {showCertificate&&certificate&&<OfficePaymentCertificateModal key={currentCertificateKey} receipt={certificate} language={bn?'bn':'en'} onBack={()=>setCertificateKey(null)} onClose={()=>{setCertificateKey(null);onClose();}}/>}
+      {showCertificate&&certificate&&<OfficePaymentCertificateModal key={currentCertificateKey} receipt={certificate} language={language} onBack={()=>setCertificateKey(null)} onClose={()=>{setCertificateKey(null);onClose();}}/>}
       <OfficeReceiptModal
         open={!!detailRow && receipt}
         info={info}

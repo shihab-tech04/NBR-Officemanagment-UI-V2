@@ -1,3 +1,4 @@
+import {OfficePaymentOverviewCharts} from './OfficePaymentOverviewCharts';
 import type {StoryPayment} from './story1OfficeApi';
 import {toStoryPaymentRow} from './story1PaymentPresentation';
 import {officeMoney} from './officeTransactionDetails';
@@ -17,6 +18,7 @@ type Props={
   loading?:boolean;
   error?:string;
   onRetry?:()=>void;
+  evidenceOnly?:boolean;
 };
 
 /** Audit-grade overview of source-backed payment activity.
@@ -25,7 +27,7 @@ type Props={
 export function OfficePaymentDashboardInsights({
   payments,year,language,formatCount,formatDate,
   onOpenPayment,onViewTransactions,onSelectYear,
-  loading=false,error='',onRetry
+  loading=false,error='',onRetry,evidenceOnly=false
 }:Props){
   const bn=language==='bn';
   const label=(en:string,be:string)=>bn?be:en;
@@ -86,6 +88,7 @@ export function OfficePaymentDashboardInsights({
       </div>
       {!loading&&onRetry&&<button type="button" onClick={onRetry} className="table-card__toolbar-btn" aria-label={label('Retry Office payments','অফিস পেমেন্ট আবার লোড করুন')}>{label('Retry','আবার চেষ্টা করুন')}</button>}
     </div>}
+    {!evidenceOnly&&<OfficePaymentOverviewCharts payments={payments} year={year} language={language} available={sourceAvailable} formatCount={formatCount} onViewTransactions={onViewTransactions}/>}
     <div className="payment-dashboard__status-grid" aria-label={label('Recorded payment states','পেমেন্ট রেকর্ডের অবস্থা')}>
       {categories.map(item=><div className="card payment-dashboard__status" key={item.key}>
         <span>{item.name}</span><strong>{readCount(item.value)}</strong>
@@ -129,13 +132,9 @@ export function OfficePaymentDashboardInsights({
           <div><span>{label('External-source ledger coverage','বাহ্যিক উৎসের লেজার কভারেজ')}</span><strong>{label('Not verified here','এখানে যাচাই হয়নি')}</strong></div>
         </div>
       </section>
+      {!evidenceOnly&&<>
       <section className="card payment-dashboard__panel">
         <div className="payment-dashboard__section-head">
-          <h3>{label('Payments by service','সেবা অনুযায়ী পেমেন্ট')}</h3>
-          <span>{readCount(report.services.length)} {label('services','সেবা')}</span>
-        </div>
-        {breakdown(report.services,'service')}
-        <div className="payment-dashboard__section-head payment-dashboard__subsection">
           <h3>{label('Recorded payment methods','নথিভুক্ত পেমেন্ট পদ্ধতি')}</h3>
           <span>{readCount(methods.length)} {label('methods','পদ্ধতি')}</span>
         </div>
@@ -173,6 +172,7 @@ export function OfficePaymentDashboardInsights({
             })}
           </div>}
       </section>
+      </>}
       <section className="card payment-dashboard__panel">
         <div className="payment-dashboard__section-head">
           <h3>{label('Record completeness','রেকর্ডে তথ্যের পূর্ণতা')}</h3>

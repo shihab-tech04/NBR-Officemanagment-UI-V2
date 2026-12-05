@@ -28,7 +28,7 @@ for(const language of ['en','bn'] as const) for(const width of [1280,320]){
    sessionStorage.setItem('office_ui_entered','admin');
    localStorage.setItem('gov_ui_settings',JSON.stringify({assessmentYear:'2027-28',themeId:'indigo-blue',fontId:'inter',fontSizeId:'standard',languageId}));
    localStorage.setItem('i18nextLng',languageId);
-   Object.defineProperty(window,'print',{value:()=>document.documentElement.setAttribute('data-qa-printed','yes'),configurable:true});
+   Object.defineProperty(window,'print',{value:()=>{(window.parent||window).document.documentElement.setAttribute('data-qa-printed','yes');},configurable:true});
   },language);
   await page.goto('/payments/transactions/record/'+id);
   const view=page.getByRole('button',{name:language==='bn'?'পেমেন্ট সনদ দেখুন':'View payment certificate',exact:true});
@@ -45,6 +45,8 @@ for(const language of ['en','bn'] as const) for(const width of [1280,320]){
   if(width===320) await expect(document.getByTestId('payment-certificate-mobile-lines')).toBeVisible();
   else await expect(document.getByTestId('payment-certificate-allocation-table')).toBeVisible();
   expect(await page.evaluate(()=>window.document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
+  const verification=document.getByTestId('certificate-verification-link');
+  await expect(verification).toHaveAttribute('href','https://shihab-tech04.github.io/nbr-taxpay/?action=payment_details&transactionId='+id);
   await modal.screenshot({path:testInfo.outputPath('certificate.png'),animations:'disabled'});
   const pending=page.waitForEvent('download');
   await modal.getByRole('button',{name:language==='bn'?'পিডিএফ ডাউনলোড':'Download PDF',exact:true}).click();
@@ -57,19 +59,24 @@ for(const language of ['en','bn'] as const) for(const width of [1280,320]){
   expect(pdf.length).toBeGreaterThan(1000);
   await modal.getByRole('button',{name:language==='bn'?'সনদ প্রিন্ট':'Print certificate',exact:true}).click();
   await expect(page.locator('html')).toHaveAttribute('data-qa-printed','yes');
-  await page.emulateMedia({media:'print'});
-  // Print intentionally hides the dialog's accessibility role and non-paper UI.
-  // Use the actual paper DOM (not a role query for its hidden ancestor).
-  const printPaper=page.locator('#office-receipt-paper');
-  await expect(printPaper).toBeVisible();
-  await expect(printPaper.getByTestId('payment-certificate-allocation-table')).toBeVisible();
-  await expect(printPaper.getByTestId('payment-certificate-mobile-lines')).toBeHidden();
-  await expect(page.locator('.app-modal-footer')).toBeHidden();
-  await expect(printPaper.locator('.no-print').first()).toBeHidden();
-  const printed=await page.pdf({path:testInfo.outputPath('certificate-print.pdf'),format:'A4',printBackground:true});
+  // Test the actual shared exporter print frame and its A4 raster payload.
+  const printFrame=page.locator('iframe[title="Payment certificate print"]');
+  await expect(printFrame).toHaveCount(1);
+  const payload=await printFrame.getAttribute('srcdoc');
+  expect(payload).toContain('186mm');
+  expect(payload).toContain('data:image/png;base64,');
+  const paperFrame=page.frameLocator('iframe[title="Payment certificate print"]');
+  await expect(paperFrame.locator('img')).toHaveCount(1);
+  await expect(paperFrame.locator('button, .app-modal-footer, .no-print')).toHaveCount(0);
+  expect(await paperFrame.locator('img').evaluate(img=>(img as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const output=await page.context().newPage();
+  await output.setContent(payload!);
+  await output.locator('img').evaluateAll(imgs=>Promise.all(imgs.map(img=>(img as HTMLImageElement).decode())));
+  const printed=await output.pdf({path:testInfo.outputPath('certificate-print.pdf'),format:'A4',printBackground:true,preferCSSPageSize:true});
   expect(printed.subarray(0,5).toString()).toBe('%PDF-');
   expect(printed.length).toBeGreaterThan(1000);
-  await page.emulateMedia({media:'screen'});
+  await output.close();
+  await printFrame.evaluate(frame=>(frame as HTMLIFrameElement).contentWindow?.dispatchEvent(new Event('afterprint')));
   await modal.getByRole('button',{name:language==='bn'?'বিস্তারিত তথ্যে ফিরুন':'Back to details',exact:true}).click();
   await expect(view).toBeVisible();
   await expect(page.getByRole('dialog')).toHaveCount(0);

@@ -21,6 +21,7 @@ interface MobileFilterOverlayProps {
   applyLabel?: string;
   sortSelectOptions?: boolean;
   searchableSelectsAfter?: number;
+  applyDisabled?: boolean;
 }
 
 export function MobileFilterOverlay({
@@ -36,6 +37,7 @@ export function MobileFilterOverlay({
   applyLabel,
   sortSelectOptions = false,
   searchableSelectsAfter,
+  applyDisabled = false,
 }: MobileFilterOverlayProps) {
   const { t: translate } = useTranslation("filters");
 
@@ -46,7 +48,7 @@ export function MobileFilterOverlay({
 
   const footer = (
     <div className="mobile-filter-overlay__footer">
-      <PrimaryButton size="lg" fullWidth onClick={onApply}>
+      <PrimaryButton size="lg" fullWidth onClick={onApply} disabled={applyDisabled}>
         {applyLabel || translate("buttons.applyFilters")}
       </PrimaryButton>
       {showReset && (activeCount > 0 || resetLabel) && (
@@ -74,10 +76,10 @@ export function MobileFilterOverlay({
           if (f.type === "select") {
             const opts = (f.options ?? []).map(o => ({
               value: o,
-              label: f.optionKeys?.[o] ? translate(f.optionKeys[o]) || o : o,
+              label: f.optionLabels?.[o] ?? (f.optionKeys?.[o] ? translate(f.optionKeys[o]) || o : o),
             }));
 
-            if (f.key === "zone") {
+            if (f.key === "zone" && !f.useProvidedOptions) {
               const allOption = (f.options ?? []).find(o => o.startsWith("All"));
               const allLabel = allOption
                 ? (f.optionKeys?.[allOption] ? translate(f.optionKeys[allOption]) || allOption : allOption)
@@ -117,7 +119,7 @@ export function MobileFilterOverlay({
           if (f.type === "date") {
             return (
               <div key={f.key} className="mobile-filter-overlay__field-group">
-                <AppDateField id={id} label={label} value={values[f.key] ?? ""} onChange={v => onChange(f.key, v)} />
+                <AppDateField id={id} label={label} value={values[f.key] ?? ""} onChange={v => onChange(f.key, v)} error={f.error}/>
               </div>
             );
           }

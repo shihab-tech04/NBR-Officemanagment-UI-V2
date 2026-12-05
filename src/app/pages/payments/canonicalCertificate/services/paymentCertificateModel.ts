@@ -1,6 +1,8 @@
-import type { ChallanReceipt, PaymentCategory } from '../types/tax';
+import type { ChallanReceipt, Language, PaymentCategory } from '../types/tax';
 import { CATEGORY_LABELS, MASTER_PAYMENT_HEADS } from '../data/paymentHeads';
+import { classifySourceHeadReference } from '../data/v11SourceHeads';
 import { validCertificateTransactionId } from './transactionId';
+import { INITIAL_RECEIPTS } from '../data/mockData';
 
 export interface PaymentCertificateLine {
   recipientName: string;
@@ -10,6 +12,8 @@ export interface PaymentCertificateLine {
   descriptionEn: string;
   descriptionBn: string;
   economicCode?: string;
+  /** Separate source section reference when distinct from a treasury accounting code. */
+  sectionReference?: string;
   assessmentYear?: string;
   amountMinor: number;
   passportMasked?: string;
@@ -32,6 +36,36 @@ export interface PaymentCertificateModel {
   totalMinor: number;
   lines: PaymentCertificateLine[];
   travel?: NonNullable<ChallanReceipt['travelDetails']>;
+  localPreview?: true;
+}
+
+/** Local notification certificates use the shared document renderer, but are
+ * accepted only as explicitly labelled, internally reconciled sample models. */
+export function isValidLocalSampleCertificateModel(value:unknown):value is PaymentCertificateModel{
+  if(!value||typeof value!=='object'||Array.isArray(value))return false;
+  const model=value as Partial<PaymentCertificateModel>;
+  if(model.contractVersion!==1||model.localPreview!==true||
+     typeof model.paymentTransactionId!=='string'||!validCertificateTransactionId(model.paymentTransactionId)||
+     model.certificateReference!=='SAMPLE-PC-'+model.paymentTransactionId||
+     typeof model.paymentReference!=='string'||!model.paymentReference.trim()||
+     typeof model.paymentDate!=='string'||!Number.isFinite(Date.parse(model.paymentDate))||
+     typeof model.payerName!=='string'||!model.payerName.trim()||
+     typeof model.serviceEn!=='string'||!model.serviceEn.trim()||
+     typeof model.serviceBn!=='string'||!model.serviceBn.trim()||
+     !Array.isArray(model.assessmentYears)||model.assessmentYears.some(year=>typeof year!=='string'||!year.trim())||
+     !Number.isSafeInteger(model.totalMinor)||Number(model.totalMinor)<=0||
+     !Array.isArray(model.lines)||model.lines.length<1)return false;
+  let total=0;
+  for(const line of model.lines){
+    if(!line||typeof line.recipientName!=='string'||!line.recipientName.trim()||
+       typeof line.descriptionEn!=='string'||!line.descriptionEn.trim()||
+       typeof line.descriptionBn!=='string'||!line.descriptionBn.trim()||
+       typeof line.assessmentYear!=='string'||!line.assessmentYear.trim()||
+       !Number.isSafeInteger(line.amountMinor)||line.amountMinor<=0)return false;
+    total+=line.amountMinor;
+    if(!Number.isSafeInteger(total))return false;
+  }
+  return total===model.totalMinor;
 }
 
 const validTin = (value: string | undefined): value is string =>
@@ -62,11 +96,55 @@ function paymentReference(receipt: ChallanReceipt, parentId: string): string {
   return candidate;
 }
 
-/** Build a certificate only from a completed parent and reconciled saved lines. */
+type LocalTravelPreviewKind = 'transient'|'persisted';
+/** A disconnected travel preview is explicitly local, never a server transaction. */
+function localTravelPreview(receipt:ChallanReceipt):LocalTravelPreviewKind|null {
+  const disabled=import.meta.env?.VITE_SUPABASE_DISABLED??(typeof process==='undefined'?undefined:process.env.VITE_SUPABASE_DISABLED);
+  const token=/^SIM-TOKEN-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(receipt.tokenNumber);
+  const gateway=/^SIM-TXN-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i.exec(receipt.gatewayTransactionId);
+  if(String(disabled??'').trim().toLowerCase()!=='true' ||
+    receipt.paymentCategory!=='TRAVEL_TAX' || receipt.isSimulatedDemo!==true ||
+    !token || !gateway || token[1].toLowerCase()!==gateway[1].toLowerCase() ||
+    receipt.treasuryStatus!=='GATEWAY_SUCCESS' || !receipt.completedAt) return null;
+  if(receipt.paymentTransactionId===receipt.tokenNumber)return 'transient';
+  if(validCertificateTransactionId(receipt.paymentTransactionId??''))return 'persisted';
+  return null;
+}
+/** Public examples are shipped fictional records, not caller-supplied identities. */
+function publicSampleModel(receipt:ChallanReceipt):PaymentCertificateModel|null {
+  if(!INITIAL_RECEIPTS.includes(receipt)||receipt.isSimulatedDemo!==true||!receipt.completedAt)return null;
+  const totalMinor=toMinor(receipt.totalAmount);
+  const year=receipt.assessmentYear.replace(/^(20\d{2})-20(\d{2})$/,'$1-$2');
+  if(totalMinor===null||totalMinor<=0||!validYear(year)||!Number.isFinite(Date.parse(receipt.completedAt)))return null;
+  const labels=CATEGORY_LABELS[receipt.paymentCategory];
+  const lines:PaymentCertificateLine[]=[];
+  for(const item of receipt.items){
+    const amountMinor=toMinor(item.totalAmount);
+    if(amountMinor===null||!item.headNameEn.trim())return null;
+    const matchingHeads=MASTER_PAYMENT_HEADS.filter(h=>h.id===item.headId&&h.nameEn===item.headNameEn);
+    const masterHead=matchingHeads.length===1?matchingHeads[0]:undefined;
+    const sectionRef=masterHead?.sectionOrdinance1984?.trim();
+    const isAccounting=classifySourceHeadReference(item.economicCode,'economic-code').kind==='accounting-code';
+    lines.push({recipientName:receipt.isWithholding?(receipt.deducteeName||'Synthetic demo payee'):receipt.payerName,
+      recipientTin:receipt.isWithholding?receipt.deducteeTin:receipt.payerTin,
+      descriptionEn:item.headNameEn,descriptionBn:masterHead?.nameBn||item.headNameEn,
+      economicCode:item.economicCode,
+      ...(isAccounting&&sectionRef&&sectionRef!=='—'&&sectionRef!==item.economicCode.trim()?{sectionReference:sectionRef}:{}),
+      assessmentYear:year,amountMinor});
+  }
+  if(!lines.length||lines.reduce((sum,line)=>sum+line.amountMinor,0)!==totalMinor)return null;
+  return {contractVersion:1,paymentTransactionId:receipt.id,certificateReference:'SAMPLE-PC-'+receipt.id,
+    paymentReference:receipt.challanNo,paymentDate:receipt.completedAt,payerName:receipt.payerName,payerTin:receipt.payerTin,
+    serviceEn:labels?.en||receipt.paymentCategory,serviceBn:labels?.bn||receipt.paymentCategory,
+    assessmentYears:[year],totalMinor,lines,localPreview:true};
+}
+/** Build only from a completed parent and reconciled lines. Local previews remain non-verifiable. */
 export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCertificateModel | null {
   if(receipt.paymentCategory==='GIFT_TAX')return null;
+  if(INITIAL_RECEIPTS.includes(receipt))return publicSampleModel(receipt);
   const parentId = receipt.paymentTransactionId?.trim() ?? '';
-  if (!validCertificateTransactionId(parentId) || !receipt.completedAt) return null;
+  const localPreview=localTravelPreview(receipt);
+  if ((!validCertificateTransactionId(parentId) && !localPreview) || !receipt.completedAt) return null;
 
   const totalMinor = toMinor(receipt.totalAmount);
   const paymentDate = receipt.completedAt || receipt.createdAt;
@@ -90,10 +168,12 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
     lines = details.passengers.map((passenger): PaymentCertificateLine | null => {
       const amountMinor = toMinor(passenger.amount);
       // Never print a plaintext passport or mislabel an invalid nationality in
-      // an official-looking internal payment certificate. The source preview
-      // stores only a four-character masked suffix, never a passport identity.
+      // an official-looking internal payment certificate. The disconnected
+      // demo uses a fixed non-identifying suffix; connected previews retain the
+      // established four-character masked suffix contract.
       if (amountMinor === null || !passenger.name.trim() ||
-          !/^••••[^\s\u0000-\u001F\u007F-\u009F]{4}$/.test(passenger.passportMasked) ||
+          (localPreview==='persisted'?passenger.passportMasked!=='••••DEMO':
+            !/^••••[^\s\u0000-\u001F\u007F-\u009F]{4}$/.test(passenger.passportMasked)) ||
           !['BD', 'FOREIGN'].includes(passenger.nationality) ||
           (passenger.nationality === 'FOREIGN' && !passenger.country?.trim())) return null;
       return {
@@ -119,7 +199,7 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
         const person = details.passengers[index];
         const value = toMinor(person.amount);
         return value === null || item.headId !== 155 + index ||
-          item.headNameEn.trim() !== 'Travel tax — ' + person.name.trim() ||
+          item.headNameEn.trim() !== (localPreview==='persisted'?'Travel Tax':'Travel tax — ' + person.name.trim()) ||
           item.economicCode.trim() !== details.economicCode.trim() ||
           toMinor(item.totalAmount) !== value || toMinor(item.taxAmount) !== value ||
           toMinor(item.penaltyAmount) !== 0 || toMinor(item.surchargeAmount) !== 0 ||
@@ -140,10 +220,10 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
         const allocation = receipt.allocationItems![index];
         return toMinor(item.totalAmount) !== allocation.amountMinor ||
           item.headNameEn.trim() !== allocation.paymentServiceEn.trim() ||
-          item.economicCode.trim() !== (allocation.economicCode ?? '').trim();
+          (allocation.economicCode !== undefined && item.economicCode.trim() !== allocation.economicCode.trim());
       })
     )) return null;
-    lines = receipt.allocationItems.map((allocation): PaymentCertificateLine | null => {
+    lines = receipt.allocationItems.map((allocation,index): PaymentCertificateLine | null => {
       const recipientTin = validTin(allocation.taxpayerTin) ? allocation.taxpayerTin.trim() : undefined;
       const assessmentYear = allocation.assessmentYear.trim() || receipt.assessmentYear.trim();
       const descriptionEn = allocation.paymentServiceEn.trim();
@@ -151,6 +231,26 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
       const amountMinor = allocation.amountMinor;
       if (!recipientTin || !validYear(assessmentYear) || !descriptionEn ||
           !Number.isSafeInteger(amountMinor) || amountMinor < 0) return null;
+      const candidateItem = receipt.items[index];
+      const itemMatchesAllocation = (item: ChallanReceipt['items'][number] | undefined) => Boolean(
+        item &&
+        toMinor(item.totalAmount) === amountMinor &&
+        item.headNameEn.trim() === descriptionEn &&
+        (allocation.economicCode === undefined || item.economicCode.trim() === allocation.economicCode.trim())
+      );
+      const matchedItem = itemMatchesAllocation(candidateItem)
+        ? candidateItem
+        : (() => {
+            const matches = receipt.items.filter(item => itemMatchesAllocation(item));
+            return matches.length === 1 ? matches[0] : undefined;
+          })();
+      const ec = allocation.economicCode?.trim() || matchedItem?.economicCode.trim() || undefined;
+      const matchingHeads = matchedItem
+        ? MASTER_PAYMENT_HEADS.filter(head => head.id === matchedItem.headId && head.nameEn === matchedItem.headNameEn)
+        : [];
+      const masterHead = matchingHeads.length === 1 ? matchingHeads[0] : undefined;
+      const sectionRef = masterHead?.sectionOrdinance1984?.trim();
+      const isAccounting = classifySourceHeadReference(ec, 'economic-code').kind === 'accounting-code';
       return {
         ...(typeof allocation.allocationId === 'string' && allocation.allocationId.trim()
           ? { allocationId: allocation.allocationId } : {}),
@@ -158,7 +258,8 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
         recipientTin,
         descriptionEn,
         descriptionBn,
-        economicCode: allocation.economicCode?.trim() || undefined,
+        economicCode: ec,
+        ...(isAccounting && sectionRef && sectionRef !== '—' && sectionRef !== ec ? { sectionReference: sectionRef } : {}),
         assessmentYear,
         amountMinor,
       };
@@ -171,13 +272,19 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
     lines = receipt.items.map((item): PaymentCertificateLine | null => {
       const amountMinor = toMinor(item.totalAmount);
       if (amountMinor === null || !item.headNameEn.trim()) return null;
+      const matchingHeads = MASTER_PAYMENT_HEADS.filter(head =>
+        head.id === item.headId && head.nameEn === item.headNameEn);
+      const masterHead = matchingHeads.length === 1 ? matchingHeads[0] : undefined;
+      const ec = item.economicCode.trim() || undefined;
+      const sectionRef = masterHead?.sectionOrdinance1984?.trim();
+      const isAccounting = classifySourceHeadReference(ec, 'economic-code').kind === 'accounting-code';
       return {
         recipientName: receipt.taxpayerName?.trim() || (!receipt.isRepresentativePayment ? payerName : 'TIN ' + recipientTin),
         recipientTin,
         descriptionEn: item.headNameEn.trim(),
-        descriptionBn: MASTER_PAYMENT_HEADS.find(head =>
-          head.id === item.headId && head.nameEn === item.headNameEn)?.nameBn || item.headNameEn.trim(),
-        economicCode: item.economicCode.trim() || undefined,
+        descriptionBn: masterHead?.nameBn || item.headNameEn.trim(),
+        economicCode: ec,
+        ...(isAccounting && sectionRef && sectionRef !== '—' && sectionRef !== ec ? { sectionReference: sectionRef } : {}),
         assessmentYear: receipt.assessmentYear,
         amountMinor,
       };
@@ -191,7 +298,8 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
   return {
     contractVersion: 1,
     paymentTransactionId: parentId,
-    certificateReference: 'SK-PC-' + parentId,
+    certificateReference: (localPreview?'SAMPLE-PC-':'SK-PC-') + parentId,
+    ...(localPreview?{localPreview:true as const}:{}),
     paymentReference: paymentReference(receipt, parentId),
     paymentDate,
     payerName,
@@ -205,9 +313,36 @@ export function buildPaymentCertificateModel(receipt: ChallanReceipt): PaymentCe
   };
 }
 
+/** Distinguish real accounting codes from unverified catalogue section references on certificate lines. */
+export function formatCertificateLineReferences(
+  line: Pick<PaymentCertificateLine, 'economicCode' | 'sectionReference'>,
+  language: Language,
+): string[] {
+  const bn = language === 'bn';
+  const refs: string[] = [];
+  const addUnique = (value: string) => {
+    const trimmed = value.trim();
+    if (trimmed && trimmed !== '—' && !refs.includes(trimmed)) refs.push(trimmed);
+  };
+  if (line.sectionReference?.trim()) {
+    const sectionCls = classifySourceHeadReference(line.sectionReference, 'source-section');
+    if (sectionCls.kind !== 'empty') addUnique(sectionCls.formatted);
+  }
+  if (line.economicCode?.trim()) {
+    const codeCls = classifySourceHeadReference(line.economicCode, 'economic-code');
+    if (codeCls.kind === 'accounting-code') {
+      addUnique(`${bn ? 'অর্থনৈতিক কোড' : 'Economic code'}: ${codeCls.formatted}`);
+    } else if (codeCls.kind !== 'empty') {
+      addUnique(codeCls.formatted);
+    }
+  }
+  return refs;
+}
+
 /** A saved payment can offer its own Sohojkor document, never a tax-credit/settlement claim. */
 export function canViewPaymentCertificate(receipt: ChallanReceipt): boolean {
-  return validCertificateTransactionId(receipt.paymentTransactionId) &&
+  if(INITIAL_RECEIPTS.includes(receipt))return publicSampleModel(receipt)!==null;
+  return Boolean(validCertificateTransactionId(receipt.paymentTransactionId) || localTravelPreview(receipt)) &&
     Boolean(receipt.completedAt) &&
     (receipt.treasuryStatus === 'GATEWAY_SUCCESS' || receipt.treasuryStatus === 'TREASURY_SCROLLED') &&
     buildPaymentCertificateModel(receipt) !== null;

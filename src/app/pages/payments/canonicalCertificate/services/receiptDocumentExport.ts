@@ -32,6 +32,20 @@ function downloadDisplayedPaper(filename: string, documentTitle: string) {
 export async function downloadDisplayedCertificate(receipt: ChallanReceipt, paper: HTMLElement, certificate = true) {
   const title = String(receipt.paymentTransactionId || receipt.challanNo)
     .replace(/[^a-zA-Z0-9-]/g, '').slice(0, 80);
+  await downloadPaperPdf(paper,
+    (certificate ? 'Sohojkor Payment Certificate ' : 'Sohojkor Payment Receipt ') + title,
+    (certificate ? 'Payment-certificate-' : 'Payment-receipt-') + title + '.pdf');
+}
+
+/** Sample export is a separate document type, never an eligible payment certificate. */
+export async function downloadDisplayedGiftTaxSample(paper: HTMLElement) {
+  if (!paper.closest('[data-testid="gift-tax-sample-certificate"]') ||
+      !paper.querySelector('[data-testid="gift-tax-sample-disclosure"]')) throw new Error('Marked sample document is not ready');
+  await downloadPaperPdf(paper, 'SIMULATION ONLY - NOT AN OFFICIAL CERTIFICATE',
+    'Sohojkor-GIFT_TAX_SAMPLE_ONLY.pdf', true);
+}
+
+async function downloadPaperPdf(paper: HTMLElement, title: string, filename: string, sampleOnly = false) {
   const [{ default: renderPaper }, { jsPDF }] = await Promise.all([
     import('html2canvas-pro'),
     import('jspdf'),
@@ -40,13 +54,53 @@ export async function downloadDisplayedCertificate(receipt: ChallanReceipt, pape
   const scale = 2;
   const canvas = await renderPaper(paper, {
     backgroundColor: '#fff', logging: false, scale,
+    // A sample certificate is one compact A4 paper, not a screenshot of
+    // the mobile column stack. Clone at a consistent document viewport.
+    ...(sampleOnly ? {windowWidth:1024,useCORS:true} : {}),
     ignoreElements: element => element.matches('button, .no-print'),
+    onclone: (_document, clonedPaper) => {
+      if (sampleOnly) {
+        Object.assign(clonedPaper.style,{
+          width:'760px',minWidth:'760px',maxWidth:'760px',
+          boxSizing:'border-box',margin:'0',height:'auto',maxHeight:'none',overflow:'visible',
+        });
+      }
+      // The on-screen allocation viewport may scroll at narrow widths.
+      // Fit all four columns into the exported paper, rather than capture
+      // only its visible left portion. Do not alter the actual screen DOM.
+      clonedPaper.querySelectorAll<HTMLElement>('.receipt-view__allocation-scroll').forEach(viewport => {
+        viewport.style.overflow = 'visible';
+        const table = viewport.querySelector<HTMLElement>('.receipt-view__allocation-table');
+        if (table) {
+          table.style.minWidth = '0';
+          table.style.width = '100%';
+          table.querySelectorAll<HTMLElement>('th,td').forEach(cell=>{
+            cell.style.minWidth='0';
+            cell.style.whiteSpace='normal';
+            cell.style.overflowWrap='anywhere';
+          });
+        }
+      });
+    },
   });
   if (!canvas.width || !canvas.height) throw new Error('Document is not ready');
 
   const pdf = new jsPDF({ format: 'a4', unit: 'mm', compress: true });
   const margin = 12;
   const width = pdf.internal.pageSize.getWidth() - 2 * margin;
+  if (sampleOnly) {
+    // Fit this bounded sample review on one A4 page. Do not paginate a
+    // viewport-dependent raster through a text row or create empty pages.
+    const maxHeight=pdf.internal.pageSize.getHeight()-2*margin;
+    const fit=Math.min(width/canvas.width,maxHeight/canvas.height);
+    const imageWidth=canvas.width*fit, imageHeight=canvas.height*fit;
+    pdf.addImage(canvas,'PNG',(pdf.internal.pageSize.getWidth()-imageWidth)/2,margin,imageWidth,imageHeight);
+    pdf.setFontSize(8);
+    pdf.text('SIMULATION ONLY - NOT AN OFFICIAL CERTIFICATE',margin,pdf.internal.pageSize.getHeight()-5);
+    pdf.setProperties({title});
+    pdf.save(filename);
+    return;
+  }
   const pixelsPerMm = canvas.width / width;
   const pageHeight = Math.floor((pdf.internal.pageSize.getHeight() - 2 * margin) * pixelsPerMm);
   const top = paper.getBoundingClientRect().top;
@@ -70,8 +124,8 @@ export async function downloadDisplayedCertificate(receipt: ChallanReceipt, pape
     pdf.addImage(page, 'PNG', margin, margin, width, height / pixelsPerMm);
     start = end;
   }
-  pdf.setProperties({ title: (certificate ? 'Sohojkor Payment Certificate ' : 'Sohojkor Payment Receipt ') + title });
-  pdf.save((certificate ? 'Payment-certificate-' : 'Payment-receipt-') + title + '.pdf');
+  pdf.setProperties({ title });
+  pdf.save(filename);
 }
 
 /** Save a selected certificate *summary*, never fabricate a payment receipt. */

@@ -26,19 +26,19 @@ describe('CMS preview is faithful to the TaxPay persisted palette', () => {
   it('keeps the uploaded panorama full-bleed across the desktop preview, like TaxPay', () => {
     // Protect the geometry itself: DOM-only tests cannot catch image scaling
     // when the preview shows a 50%-width media frame.
-    const css=readFileSync(resolve(process.cwd(),'src/styles/content-management.css'),'utf8');
-    expect(css).toMatch(/\.cms-theme-preview__media\s*\{[^}]*inset:\s*0;/);
-    expect(css).toMatch(/\.cms-theme-preview__media img\s*\{[^}]*width:100%;height:100%;object-fit:contain/);
-    expect(css).toMatch(/\.cms-theme-preview--mobile \.cms-theme-preview__media\s*\{[^}]*position:relative;inset:auto/);
-    expect(css).not.toContain('inset:0 0 0 50%');
+    const css=readFileSync(resolve(process.cwd(),'src/styles/office-taxpay-hero-preview.css'),'utf8');
+    expect(css).toContain('object-fit:cover;object-position:right center');
+    expect(css).toContain('object-fit:contain;object-position:center bottom');
+    expect(css).toContain('height:74%');
+    expect(css).toContain('--preview-text-edge');
   });
 
   it('uses all four saved colors on the full desktop banner, rather than fixed service colors', () => {
     const { container } = render(<BannerFullPreview banner={slide} imageSrc="/cropped-art.png" device="desktop"
-      language="en" travelAction="Pay Travel Tax" fixedCopy={fixedCopy} />);
+      language="en" fixedCopy={fixedCopy} />);
     const preview = screen.getByRole('img', {name:/Unpublished desktop banner preview/});
     expect(preview).toHaveAccessibleName(
-      'Unpublished desktop banner preview. আমার করের টাকায় গড়বো স্বদেশ. Tax payments, without the confusion. Choose the payment you need. Actions shown: Pay Tax; Pay Travel Tax; Gift Tax.',
+      'Unpublished desktop banner preview. Pay and Manage Your Taxes Digitally. Choose the payment you need. Actions shown: Pay Income Tax; Other Tax.',
     );
     expect(preview.getAttribute('data-preview-palette')).toBe('image');
     expect(preview.getAttribute('data-payment-service')).toBe('TAX_WITH_RETURN');
@@ -48,43 +48,43 @@ describe('CMS preview is faithful to the TaxPay persisted palette', () => {
     expect(preview.getAttribute('style')).toContain('--preview-outline: #265D79');
     expect(preview.getAttribute('style')).toContain('--preview-outline-text: #265D79');
     expect(container.querySelector('img')?.getAttribute('src')).toBe('/cropped-art.png');
-    expect(screen.getByText('Tax payments, without the confusion')).toBeInTheDocument();
+    expect(screen.getByText('Pay and Manage Your Taxes Digitally')).toBeInTheDocument();
     expect(screen.getByText('Choose the payment you need.')).toBeInTheDocument();
-    expect(screen.getByText('Pay Tax')).toBeInTheDocument();
-    expect(screen.getByText('Pay Travel Tax')).toBeInTheDocument();
-    expect(screen.getByText('Gift Tax')).toBeInTheDocument();
-    expect(screen.getByText('আমার করের টাকায় গড়বো স্বদেশ')).toBeInTheDocument();
-    expect(container.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(3);
+    expect(screen.getByText('Pay Income Tax')).toBeInTheDocument();
+    expect(screen.getByText('Other Tax')).toBeInTheDocument();
+    expect(screen.queryByText('Gift Tax')).not.toBeInTheDocument();
+    expect(screen.queryByText('আমার করের টাকায় গড়বো স্বদেশ')).not.toBeInTheDocument();
+    expect(container.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(2);
   });
   it('switches to exact mobile and Bangla text without changing colors or image', () => {
     const { container } = render(<BannerFullPreview banner={slide} imageSrc="/cropped-art.png" device="mobile"
-      language="bn" travelAction="ভ্রমণ কর পরিশোধ" fixedCopy={fixedCopy} />);
+      language="bn" fixedCopy={fixedCopy} />);
     const preview=screen.getByRole('img',{name:/Unpublished mobile banner preview/});
     expect(preview).toHaveAccessibleName(
-      'Unpublished mobile banner preview. আমার করের টাকায় গড়বো স্বদেশ. কর পরিশোধ সহজ করুন। কর দিন, পেমেন্টের তথ্য রাখুন। Actions shown: কর পরিশোধ; ভ্রমণ কর পরিশোধ; দান কর.',
+      'Unpublished mobile banner preview. ডিজিটালভাবে কর পরিশোধ ও পরিচালনা করুন। কর দিন, পেমেন্টের তথ্য রাখুন। Actions shown: আয়কর পরিশোধ করুন; অন্যান্য কর.',
     );
     expect(preview.getAttribute('style')).toContain('--preview-bg: #F1F6FA');
     expect(container.querySelector('.cms-theme-preview--mobile')).toBeInTheDocument();
     expect(container.querySelector('.cms-theme-preview__media img')?.getAttribute('src')).toBe('/cropped-art.png');
-    expect(screen.getByText('কর পরিশোধ সহজ করুন')).toBeInTheDocument();
+    expect(screen.getByText('ডিজিটালভাবে কর পরিশোধ ও পরিচালনা করুন')).toBeInTheDocument();
     expect(screen.getByText('কর দিন, পেমেন্টের তথ্য রাখুন।')).toBeInTheDocument();
-    expect(screen.getByText('কর পরিশোধ')).toBeInTheDocument();
-    expect(screen.getByText('ভ্রমণ কর পরিশোধ')).toBeInTheDocument();
-    expect(screen.getByText('দান কর')).toBeInTheDocument();
-    expect(screen.getByText('আমার করের টাকায় গড়বো স্বদেশ')).toBeInTheDocument();
+    expect(screen.getByText('আয়কর পরিশোধ করুন')).toBeInTheDocument();
+    expect(screen.getByText('অন্যান্য কর')).toBeInTheDocument();
+    expect(screen.queryByText('দান কর')).not.toBeInTheDocument();
+    expect(screen.queryByText('আমার করের টাকায় গড়বো স্বদেশ')).not.toBeInTheDocument();
   });
   it('keeps the main banner primary and outlined actions paired in desktop and mobile previews', () => {
     const intro={...slide,service_code:null,action_en:'Pay Tax',action_bn:'কর দিন'};
     for(const device of ['desktop','mobile'] as const) {
       const {container,unmount}=render(<BannerFullPreview banner={intro} imageSrc="/intro.png"
-        device={device} language="en" travelAction="Pay Travel Tax" fixedCopy={intro} />);
+        device={device} language="en" fixedCopy={intro} />);
       const preview=container.querySelector('.cms-theme-preview')!;
       expect(preview).not.toHaveAttribute('data-payment-service');
-      expect(preview.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(3);
-      expect(preview.querySelector('.cms-theme-preview__primary')).toHaveTextContent('Pay Tax');
-      expect(preview.querySelector('.cms-theme-preview__outline')).toHaveTextContent('Pay Travel Tax');
-      expect(preview.querySelector('.cms-theme-preview__gift')).toHaveTextContent('Gift Tax');
-      expect(preview).toHaveAttribute('data-preview-action-count','3');
+      expect(preview.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(2);
+      expect(preview.querySelector('.cms-theme-preview__primary')).toHaveTextContent('Pay Income Tax');
+      expect(preview.querySelector('.cms-theme-preview__outline')).toHaveTextContent('Other Tax');
+    expect(preview.querySelector('.cms-theme-preview__gift')).toBeNull();
+      expect(preview).toHaveAttribute('data-preview-action-count','2');
       expect(preview.querySelector('.cms-theme-preview__media img')?.getAttribute('src')).toBe('/intro.png');
       unmount();
     }
@@ -92,7 +92,7 @@ describe('CMS preview is faithful to the TaxPay persisted palette', () => {
   it('matches TaxPay service tokens when no custom palette was published', () => {
     const withoutPalette={...slide,background_color:null,heading_color:null,body_color:null,outline_color:null};
     const { container }=render(<BannerFullPreview banner={withoutPalette} imageSrc={null} device="desktop"
-      language="en" travelAction="Pay Travel Tax" />);
+      language="en" />);
     const preview=container.querySelector('.cms-theme-preview')!;
     expect(preview.getAttribute('data-preview-palette')).toBe('fallback');
     const fallback=TAXPAY_BANNER_FALLBACK_THEMES.TAX_WITH_RETURN;
@@ -105,16 +105,23 @@ describe('CMS preview is faithful to the TaxPay persisted palette', () => {
     expect(TAXPAY_BANNER_FALLBACK_THEMES.TRAVEL_TAX[3]).toBe('#0C6D8D');
   });
 
-  it('renders boxed hero action geometry in the same 3-desktop / 2-plus-gift mobile arrangement as Taxpayer', () => {
+  it('matches Home 2 two-action geometry without retired gift CTA', () => {
     const css=readFileSync(resolve(process.cwd(),'src/styles/office-taxpay-hero-preview.css'),'utf8');
-    expect(css).toMatch(/grid-template-columns:repeat\(3,minmax\(0,1fr\)\)/);
-    expect(css).toContain('grid-template-columns:repeat(2,minmax(0,1fr));');
-    expect(css).toContain('grid-column:1 / -1;');
+    expect(css).toContain('display:flex;flex-wrap:wrap;gap:10px');
+    expect(css).toContain('grid-template-columns:minmax(0,1fr) minmax(0,1fr)');
+    expect(css).not.toContain('cms-theme-preview__gift');
+  });
+  it('preserves intentionally published custom headings and income-tax labels', () => {
+    const custom={...fixedCopy,heading_en:'Custom published heading',action_en:'Custom income tax'};
+    render(<BannerFullPreview banner={slide} imageSrc={null} device="desktop" language="en" fixedCopy={custom}/>);
+    expect(screen.getByText('Custom published heading')).toBeInTheDocument();
+    expect(screen.getByText('Custom income tax')).toBeInTheDocument();
+    expect(screen.getByText('Other Tax')).toBeInTheDocument();
   });
   it('falls back as a complete theme if any saved palette color is invalid', () => {
     const partial={...slide,body_color:'invalid'};
     const {container}=render(<BannerFullPreview banner={partial} imageSrc={null} device="desktop"
-      language="en" travelAction="Pay Travel Tax" fixedCopy={fixedCopy} />);
+      language="en" fixedCopy={fixedCopy} />);
     const preview=container.querySelector('.cms-theme-preview')!;
     const fallback=TAXPAY_BANNER_FALLBACK_THEMES.TAX_WITH_RETURN;
     expect(preview).toHaveAttribute('data-preview-palette','fallback');

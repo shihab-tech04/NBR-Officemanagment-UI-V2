@@ -22,3 +22,11 @@ describe('Office canonical certificate',()=>{
    expect(officeCertificateReceipt({...base,service:'GIFT_TAX'},id,'৳50')).toBeNull();
  });
 });
+
+
+describe('Canonical exact minor units',()=>{
+ it('rejects fractional-paisa saved head values',()=>{
+   const invalid={...base,details:{...base.details,lines:[{...base.details!.lines![0],totalAmount:50.001}]}};
+   expect(officeCertificateReceipt(invalid,id,'৳50')).toBeNull();
+ });
+});

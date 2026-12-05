@@ -4,27 +4,16 @@ import { validCertificateTransactionId } from './transactionId';
 export { validCertificateTransactionId } from './transactionId';
 import type { ChallanReceipt, PaymentCategory, PaymentLineItem, ReceiptAllocationItem } from '../types/tax';
 import {sampleTinForUserNumber} from '../data/sampleTinSuggestions';
+
 const serviceCodes=new Set<PaymentCategory>([
  'TAX_WITH_RETURN','ADVANCE_TAX','ASSESSED_DEMAND','PENALTY',
  'SOURCE_TAX_DEPOSIT','APPELLATE_TRIBUNAL','OTHER_TAX_PAYMENT','TRAVEL_TAX','GIFT_TAX'
 ]);
+const isPaymentCategory=(value:string):value is PaymentCategory=>serviceCodes.has(value as PaymentCategory);
 const methods=new Set<ChallanReceipt['paymentMethod']>([
  'BKASH','NAGAD','ROCKET','SONALI_E_SHEBA','A_CHALLAN_CARD',
  'BEFTN_RTGS','INTERNET_BANKING','VISA','MASTERCARD','BANK_BRANCH','SIMULATED'
 ]);
-/** Only an auth.uid()-bound SQL receipt read may unlock account transaction actions.
- * Public references, mobile recovery and preview capabilities are never permission proof. */
-export type VerifiedSqlReceiptOwner = Readonly<{ownerUid:string;paymentTransactionId:string}>;
-export function isVerifiedSqlOwnerReceipt(
- receipt:ChallanReceipt|null|'NOT_FOUND',proof:VerifiedSqlReceiptOwner|null,
- currentOwnerUid:string|null|undefined,
-):receipt is ChallanReceipt {
- return Boolean(receipt&&receipt!=='NOT_FOUND'&&proof&&currentOwnerUid&&
-  receipt.isSimulatedDemo===true&&proof.ownerUid===currentOwnerUid&&
-  validCertificateTransactionId(receipt.paymentTransactionId)&&
-  receipt.paymentTransactionId===proof.paymentTransactionId);
-}
-
 interface StoredPayment {
  id:string;service:string;amountMinor:number;status:string;createdAt:string;
  details?:Record<string,unknown>;

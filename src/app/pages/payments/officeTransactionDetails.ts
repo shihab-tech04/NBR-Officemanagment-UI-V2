@@ -11,6 +11,28 @@ export type OfficePaymentItem = {
   economicCode?: string;
 };
 
+/** Presentation only; never combine unknown TINs by name or alter source rows. */
+export function groupOfficePaymentAllocations(items: readonly OfficePaymentItem[]) {
+  const groups: {key:string; taxpayer:string; taxpayerTin?:string; items:OfficePaymentItem[]; totalMinor:number}[]=[];
+  const byTin=new Map<string, typeof groups[number]>();
+  for (const [index,item] of items.entries()) {
+    const tin=item.taxpayerTin?.trim();
+    let group=tin?byTin.get(tin):undefined;
+    if(!group) {
+      // The existing authoritative adapter sometimes embeds the exact TIN
+      // in the display name. Avoid printing it twice, not changing identity.
+      const taxpayer=tin&&item.taxpayer.endsWith(' · '+tin)
+        ?item.taxpayer.slice(0,-(' · '+tin).length):item.taxpayer;
+      group={key:tin?'tin:'+tin:'unknown:'+index,taxpayer,taxpayerTin:tin,items:[],totalMinor:0};
+      groups.push(group);
+      if(tin)byTin.set(tin,group);
+    }
+    group.items.push(item);
+    group.totalMinor+=item.amountMinor;
+  }
+  return groups;
+}
+
 const validAmount = (value: unknown): value is number =>
   typeof value === 'number' && Number.isSafeInteger(value) && value > 0;
 // Existing TravelTax.tsx stores receipt passenger amounts in taka; the
@@ -222,6 +244,29 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
         ...(human(head?.economicCode) !== '—' ? { economicCode: human(head?.economicCode) } : {}),
       };
     });
+  } else if (payment.service==='TAX_WITH_RETURN' &&
+    lines.some(line=>line?.totalAmount!==undefined&&line.amountMinor===undefined)) {
+    // Historical UI-originated Return accounting lines store taka, not paisa.
+    // Require the immutable receipt to corroborate every accounting row.
+    const snapshot=details.receiptSnapshot;
+    const tin=details.taxpayerTin;
+    const year=details.assessmentYear;
+    if(!snapshot||snapshot.paymentCategory!==payment.service||
+      travelAmountMinor(undefined,snapshot.totalAmount)!==payment.amountMinor||
+      !Array.isArray(snapshot.items)||snapshot.items.length!==lines.length||
+      typeof tin!=='string'||!/^\d{12,13}$/.test(tin)||
+      typeof year!=='string'||!/^20\d{2}[-–]\d{2}$/.test(year))return [];
+    for(const [index,line] of lines.entries()){
+      const saved=snapshot.items[index];
+      const minor=travelAmountMinor(line?.amountMinor,line?.totalAmount);
+      if(!line||!saved||!validAmount(minor)||!Number.isSafeInteger(line.headId)||
+        line.headId!==saved.headId||human(line.headNameEn)==='—'||
+        line.headNameEn!==saved.headNameEn||line.economicCode!==saved.economicCode||
+        travelAmountMinor(undefined,saved.totalAmount)!==minor)return [];
+      items.push({taxpayer:human(details.taxpayerName)!=='—'?human(details.taxpayerName):'TIN '+tin,
+        taxpayerTin:tin,service:human(line.headNameEn),assessmentYear:year,amountMinor:minor,
+        ...(human(line.economicCode)!=='—'?{economicCode:human(line.economicCode)}:{})});
+    }
   } else {
     items = lines.filter(line => validAmount(line?.amountMinor)).map(line => ({
       taxpayer: human(details.taxpayerName) !== '—' ? human(details.taxpayerName) : human(details.taxpayerTin) !== '—' ? 'TIN ' + details.taxpayerTin : '—',

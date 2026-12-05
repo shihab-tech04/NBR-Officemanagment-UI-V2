@@ -351,3 +351,100 @@
 @media(max-width:1100px){.payment-dashboard__status-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:760px){.payment-dashboard__grid{grid-template-columns:1fr;}.payment-dashboard__status-grid{grid-template-columns:repeat(2,minmax(0,1fr));}}
 @media(max-width:480px){.payment-dashboard__status-grid{grid-template-columns:1fr 1fr;gap:var(--space-2);}.payment-dashboard__status{padding:var(--space-3);}.payment-dashboard__panel{padding:var(--space-4);}.payment-dashboard__recent-item{align-items:flex-start;}.payment-dashboard__recent-side{max-width:38%;}}
+
+/* Office Overview reference chart layout; scoped to the existing payment module. */
+.office-overview-chart-grid{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:var(--space-4);align-items:stretch;min-width:0}
+.office-overview-periods{display:flex;flex-wrap:wrap;gap:4px}
+.office-overview-periods button{font:inherit;font-size:var(--fs-body-sm);padding:6px 10px;min-height:36px;background:var(--color-surface);color:var(--color-text-primary);border:1px solid var(--color-border);border-radius:var(--radius-md);cursor:pointer}
+.office-overview-periods button[aria-pressed=true]{background:var(--color-primary-alpha-6);border-color:var(--color-primary);color:var(--color-primary);font-weight:600}
+.office-overview-periods button:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+.office-overview-trend-scroll{overflow-x:auto;min-width:0;max-width:100%}
+.office-overview-trend-bars{display:grid;gap:var(--space-2);padding:var(--space-2) 0}
+.office-overview-trend-item{display:grid;grid-template-rows:auto 148px auto auto;gap:6px;align-items:end;text-align:center;min-width:0;font-size:var(--fs-body-sm);font-variant-numeric:tabular-nums}
+.office-overview-trend-item strong{font-size:var(--fs-body-sm);overflow-wrap:anywhere}
+.office-overview-trend-item span,.office-overview-trend-item small{color:var(--color-text-secondary);overflow-wrap:anywhere}
+.office-overview-bar-track{height:148px;display:flex;align-items:flex-end;justify-content:center;border-bottom:1px solid var(--color-border);background:repeating-linear-gradient(to top,transparent 0,transparent 36px,var(--color-border) 36px,var(--color-border) 37px)}
+.office-overview-bar-track>div{width:65%;max-width:36px;background:var(--color-primary);border-radius:4px 4px 0 0}
+.office-overview-donut{position:relative;width: min(180px,100%);aspect-ratio:1;margin:0 auto}
+.office-overview-donut svg{width:100%;height:100%;display:block}
+.office-overview-donut>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;padding:20%;text-align:center;pointer-events:none}
+.office-overview-donut strong{font-size:1.5rem;line-height:1.2}
+.office-overview-donut small{color:var(--color-text-secondary);font-size:var(--fs-caption)}
+.office-overview-legend{display:flex;align-items:center;gap:8px;min-width:0;overflow-wrap:anywhere}
+.office-overview-legend i{width:10px;height:10px;flex:none;border-radius:2px}
+.payment-dashboard__recent-main>strong{overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+@media(max-width:1000px){.office-overview-chart-grid{grid-template-columns:1fr}}
+@media(max-width:600px){.office-overview-periods button{min-height:44px}}
+
+/* Payment Overview reference migration only. All colors follow Office theme tokens. */
+.office-ref-overview{display:flex;flex-direction:column;gap:var(--space-4);min-width:0;font-size:var(--fs-body-sm);line-height:var(--lh-body-sm)}
+.office-ref-overview [hidden]{display:none!important}
+/* Reference-specific grid only; card appearance is owned by StatCard. */
+.office-ref-kpis{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:16px}
+@media(max-width:640px){.office-ref-kpis>.stat-card:first-child{grid-column:1/-1}}
+.office-ref-link{font:inherit;color:var(--color-primary);border:0;background:none;padding:0;text-align:left;cursor:pointer}
+.office-ref-link:hover{text-decoration:underline}
+.office-ref-link:focus-visible,.office-ref-overview button:focus-visible,.office-ref-overview select:focus-visible,.office-ref-overview input:focus-visible,.office-ref-bar-track>div:focus-visible{outline:2px solid var(--color-primary);outline-offset:2px}
+.office-ref-report{min-width:0;display:flex;flex-direction:column;gap:var(--space-3)}
+.office-ref-toolbar{display:flex;justify-content:space-between;align-items:center;gap:var(--space-3);flex-wrap:wrap}
+.office-ref-toolbar h2{margin:0}
+.office-ref-actions{display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+.office-ref-filter{min-width:0}
+.office-ref-source{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:12px 16px;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.office-ref-analytics{display:flex;flex-direction:column;gap:var(--space-3);min-width:0}
+.office-ref-top{display:grid;grid-template-columns:minmax(0,3fr) minmax(0,2fr);gap:12px;align-items:stretch}
+.office-ref-three{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px}
+.office-ref-card{padding:var(--space-4);min-width:0;overflow:hidden}
+.office-ref-card h2{margin:0 0 var(--space-3)}
+.office-ref-card p{font-size:var(--fs-body-sm);line-height:var(--lh-body-sm);color:var(--color-text-secondary);margin:4px 0 10px}
+.office-ref-heading{display:flex;justify-content:space-between;align-items:flex-start;gap:12px;flex-wrap:wrap}
+.office-ref-periods{display:flex;gap:2px;padding:2px;border-radius:7px;background:var(--color-surface-secondary);max-width:100%;flex-wrap:wrap}
+.office-ref-periods button{font:inherit;cursor:pointer;background:none;border:0;border-radius:5px;padding:6px 9px;min-height:32px;color:var(--color-text-secondary)}
+.office-ref-periods button[aria-pressed=true]{background:var(--color-surface);color:var(--color-primary);font-weight:600;box-shadow:0 1px 3px #0002}
+.office-ref-chart-scroll{overflow-x:auto;max-width:100%;padding:4px 0 0}
+.office-ref-bar-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;min-width:0}
+.office-ref-axis{display:flex;flex-direction:column;justify-content:space-between;align-items:flex-end;height:150px;font-size:var(--fs-caption);color:var(--color-text-secondary);white-space:nowrap}
+.office-ref-bars{display:grid;gap:6px;min-width:0}
+.office-ref-bar-column{display:flex;flex-direction:column;gap:6px;align-items:stretch;text-align:center;min-width:0}
+.office-ref-bar-column>span{font-size:var(--fs-caption);overflow-wrap:anywhere;color:var(--color-text-secondary)}
+.office-ref-bar-track{height:150px;border-bottom:1px solid var(--color-border);display:flex;align-items:flex-end;justify-content:center;background:repeating-linear-gradient(to top,transparent 0,transparent 36px,var(--color-border) 36px,var(--color-border) 37px)}
+.office-ref-bar-track>div{width:70%;max-width:36px;background:var(--color-primary);border-radius:4px 4px 0 0}
+.office-ref-donut{position:relative;width:min(150px,100%);aspect-ratio:1;margin:8px auto}
+.office-ref-donut svg{width:100%;height:100%;display:block}
+.office-ref-donut>div{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;padding:18%;text-align:center;pointer-events:none}
+.office-ref-donut strong{font-size:14px;overflow-wrap:anywhere;line-height:1.3}
+.office-ref-donut small{font-size:var(--fs-caption);color:var(--color-text-secondary)}
+.office-ref-financial-list{border-top:1px solid var(--color-border);margin-top:8px;max-height:280px;overflow-y:auto}
+.office-ref-financial-list button{font:inherit;display:grid;grid-template-columns:minmax(0,1fr) auto auto;align-items:center;gap:8px;min-height:38px;width:100%;padding:8px 2px;border:0;border-bottom:1px solid var(--color-border);background:none;text-align:left;cursor:pointer;color:var(--color-text-primary)}
+.office-ref-financial-list button:last-child{border-bottom:0}
+.office-ref-financial-list button:hover{color:var(--color-primary)}
+.office-ref-financial-list span{display:flex;align-items:center;gap:var(--space-2);min-width:0;color:var(--color-text-secondary);overflow-wrap:anywhere}
+.office-ref-financial-list .office-ref-head-label{display:block;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.office-ref-financial-list i{flex:none;width:9px;height:9px;border-radius:50%}
+.office-ref-financial-list strong,.office-ref-financial-list em{font-style:normal;text-align:right;font-variant-numeric:tabular-nums;white-space:nowrap}
+.office-ref-distribution{display:flex;height:11px;border-radius:5px;overflow:hidden;margin:12px 0}
+.office-ref-year-chart{display:grid;grid-template-columns:auto minmax(0,1fr);gap:8px;margin-top:18px}
+.office-ref-year-chart svg{display:block;width:100%;height:150px}
+.office-ref-year-labels{display:flex;justify-content:space-between;gap:6px;flex-wrap:wrap;font-size:var(--fs-caption);margin-top:6px}
+.office-ref-method-list{display:grid;gap:12px;margin-top:12px;max-height:280px;overflow-y:auto}
+.office-ref-method-list>div>div,.office-ref-profile section>div{display:grid;grid-template-columns:minmax(0,1fr) auto auto;gap:8px;align-items:center;font-variant-numeric:tabular-nums}
+.office-ref-method-list span,.office-ref-profile span{color:var(--color-text-secondary);overflow-wrap:anywhere}
+.office-ref-method-list em,.office-ref-profile em{font-style:normal;color:var(--color-text-secondary);text-align:right}
+.office-ref-method-list progress{display:block;width:100%;height:7px;accent-color:var(--color-primary);margin-top:6px}
+.office-ref-profile{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));margin-top:var(--space-2)}
+.office-ref-profile section{min-width:0;padding:0 14px 8px;border-right:1px solid var(--color-border)}
+.office-ref-profile section:last-child{border-right:0}
+.office-ref-profile h3{margin:0;padding:10px 0;font-size:var(--fs-label-md);font-weight:600;border-bottom:1px solid var(--color-border)}
+.office-ref-profile section>div{min-height:36px;padding:6px 0;border-bottom:1px solid var(--color-border)}
+.office-ref-profile section>div:last-child{border-bottom:0}
+.office-ref-note{margin:0;font-size:var(--fs-caption);color:var(--color-text-secondary);line-height:var(--lh-caption)}
+.office-ref-activity{min-width:0}
+.office-ref-activity .table-card__pagination{display:flex;justify-content:space-between;align-items:center;flex-wrap:wrap;gap:8px}
+@media(max-width:1190px){.office-ref-kpis{grid-template-columns:repeat(3,minmax(0,1fr))}.office-ref-top,.office-ref-three{grid-template-columns:1fr}}
+@media(max-width:760px){.office-ref-kpis{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}.office-ref-profile{grid-template-columns:1fr}.office-ref-profile section{border-right:0;border-bottom:1px solid var(--color-border)}.office-ref-profile section:last-child{border-bottom:0}.office-ref-actions button,.office-ref-periods button{min-height:44px}.office-ref-bar-chart{min-width:340px}}
+@media(max-width:400px){.office-ref-financial-list button{gap:4px}}
+@media print{.office-ref-actions,.office-ref-filter,.office-ref-periods{display:none!important}.office-ref-card{break-inside:avoid}.office-ref-report{border:0}.office-ref-financial-list,.office-ref-method-list{max-height:none;overflow:visible}}
+
+.office-ref-method-list>div>.office-ref-method-track{display:block;width:100%;height:7px;background:var(--color-surface-secondary);border-radius:4px;overflow:hidden;margin-top:6px}
+.office-ref-method-track>span{display:block;height:100%;background:var(--color-primary);border-radius:4px}
+.office-ref-donut strong{font-size:var(--fs-body-md)}

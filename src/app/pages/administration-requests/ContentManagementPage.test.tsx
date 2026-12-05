@@ -372,7 +372,7 @@ describe('verified TaxPay banner CMS', () => {
     const { ContentManagementPage } = await import('./ContentManagementPage');
     render(<ContentManagementPage />);
     await screen.findByRole('button', { name: 'Edit banner' });
-    expect(screen.getByText(/keeps the main banner’s heading, description and Pay Tax label, plus the Travel Tax label, fixed/)).toBeInTheDocument();
+    expect(screen.getByText(/keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed/)).toBeInTheDocument();
   });
 
   it('reads approved v9 preview and commits edits through versioned server bridge', async () => {
@@ -526,7 +526,7 @@ describe('verified TaxPay banner CMS', () => {
     const dialog = await screen.findByRole('dialog', { name: /Full banner preview/ });
     const preview = dialog.querySelector('.cms-theme-preview')!;
     expect(preview).toHaveAccessibleName(
-      'Unpublished desktop banner preview. আমার করের টাকায় গড়বো স্বদেশ. Tax payments, without the confusion. Choose a tax payment. Actions shown: Pay Tax; Pay Travel Tax; Gift Tax.',
+      'Unpublished desktop banner preview. Pay and Manage Your Taxes Digitally. Choose a tax payment. Actions shown: Pay Income Tax; Other Tax.',
     );
     expect(preview.querySelector('.cms-theme-preview__actions')).toHaveAttribute('aria-hidden', 'true');
     expect(preview.querySelector('.cms-theme-preview__media')).toHaveAttribute('aria-hidden', 'true');
@@ -534,16 +534,16 @@ describe('verified TaxPay banner CMS', () => {
 
     await user.click(screen.getByRole('button', { name: 'বাংলা' }));
     expect(preview).toHaveAccessibleName(
-      'Unpublished desktop banner preview. আমার করের টাকায় গড়বো স্বদেশ. কর পরিশোধে আর বিভ্রান্তি নয়। কর পরিশোধ করুন। Actions shown: কর পরিশোধ; ভ্রমণ কর পরিশোধ; দান কর.',
+      'Unpublished desktop banner preview. ডিজিটালভাবে কর পরিশোধ ও পরিচালনা করুন। কর পরিশোধ করুন। Actions shown: আয়কর পরিশোধ করুন; অন্যান্য কর.',
     );
     await user.click(screen.getByRole('button', { name: 'Mobile' }));
     expect(dialog.querySelector('.cms-theme-preview__copy h3')).toHaveTextContent('কর দিন');
     expect(preview).toHaveAccessibleName(
-      'Unpublished mobile banner preview. আমার করের টাকায় গড়বো স্বদেশ. কর দিন। কর পরিশোধ করুন। Actions shown: কর পরিশোধ; ভ্রমণ কর পরিশোধ; দান কর.',
+      'Unpublished mobile banner preview. কর দিন। কর পরিশোধ করুন। Actions shown: আয়কর পরিশোধ করুন; অন্যান্য কর.',
     );
     await user.click(screen.getByRole('button', { name: 'English' }));
     expect(preview).toHaveAccessibleName(
-      'Unpublished mobile banner preview. আমার করের টাকায় গড়বো স্বদেশ. Pay tax. Choose and pay. Actions shown: Pay Tax; Pay Travel Tax; Gift Tax.',
+      'Unpublished mobile banner preview. Pay tax. Choose and pay. Actions shown: Pay Income Tax; Other Tax.',
     );
     await user.click(screen.getByRole('button', { name: 'Return to editor' }));
     expect(screen.getByLabelText('Light background color')).toHaveValue('#eaf2ff');
@@ -578,9 +578,7 @@ describe('verified TaxPay banner CMS', () => {
         for (const language of ['en', 'bn'] as const) {
           const mobile = device === 'mobile';
           const bn = language === 'bn';
-          const title = mobile
-            ? (bn ? banner.mobile_heading_bn : banner.mobile_heading_en)
-            : (bn ? banner.heading_bn : banner.heading_en);
+          const title = mobile ? (bn ? 'কর দিন' : 'Pay tax') : (bn ? 'ডিজিটালভাবে কর পরিশোধ ও পরিচালনা করুন' : 'Pay and Manage Your Taxes Digitally');
           const body = mobile
             ? (bn ? banner.mobile_description_bn : banner.mobile_description_en)
             : (bn ? banner.description_bn : banner.description_en);
@@ -588,20 +586,20 @@ describe('verified TaxPay banner CMS', () => {
             ? (/[.!?।]$/u.test(title) ? '' : '।')
             : (/[.!?]$/.test(title) ? '' : '.');
           const fixedCopy = row();
-          const action = bn ? fixedCopy.action_bn : fixedCopy.action_en;
-          const travelAction = bn ? 'ভ্রমণ কর পরিশোধ' : 'Pay Travel Tax';
+          const action = bn ? 'আয়কর পরিশোধ করুন' : 'Pay Income Tax';
+          const otherAction = bn ? 'অন্যান্য কর' : 'Other Tax';
           const imageSrc = '/published/' + banner.id + '-' + device + '.webp';
           const { container, unmount } = render(<BannerFullPreview banner={banner}
             imageSrc={imageSrc} device={device} language={language}
-            travelAction={travelAction} fixedCopy={fixedCopy} />);
+            fixedCopy={fixedCopy} />);
           const preview = screen.getByRole('img');
           expect(preview).toHaveAttribute('data-fixed-left', 'true');
           expect(preview).toHaveAttribute('data-preview-palette', 'image');
           if (banner.service_code) expect(preview).toHaveAttribute('data-payment-service', banner.service_code);
           else expect(preview).not.toHaveAttribute('data-payment-service');
           expect(preview).toHaveAccessibleName(
-            'Unpublished ' + device + ' banner preview. আমার করের টাকায় গড়বো স্বদেশ. ' + title + ending + ' ' + body +
-              ' Actions shown: ' + action + '; ' + travelAction + '; ' + (bn ? 'দান কর' : 'Gift Tax') + '.',
+            'Unpublished ' + device + ' banner preview. ' + title + ending + ' ' + body +
+              ' Actions shown: ' + action + '; ' + otherAction + '.',
           );
           expect(preview.getAttribute('style')).toContain('--preview-bg: ' + banner.background_color);
           expect(preview.getAttribute('style')).toContain('--preview-heading: ' + banner.heading_color);
@@ -617,7 +615,7 @@ describe('verified TaxPay banner CMS', () => {
     }
   });
 
-  it('keeps the published intro copy and three tax actions on a service artwork preview', async () => {
+  it('keeps the published intro copy and two tax actions on a service artwork preview', async () => {
     const { client, publicClient } = makeClient(false, false, { extraBanner:true });
     deps.createClient.mockReturnValueOnce(client).mockReturnValueOnce(publicClient);
     const { ContentManagementPage } = await import('./ContentManagementPage');
@@ -629,13 +627,13 @@ describe('verified TaxPay banner CMS', () => {
     const preview=dialog.querySelector('.cms-theme-preview')!;
     expect(preview).toHaveAttribute('data-payment-service','SOURCE_TAX');
     expect(preview).toHaveAttribute('data-fixed-left','true');
-    expect(dialog.querySelector('.cms-theme-preview__copy h3')).toHaveTextContent('Tax payments, without the confusion');
+    expect(dialog.querySelector('.cms-theme-preview__copy h3')).toHaveTextContent('Pay and Manage Your Taxes Digitally');
     expect(dialog.querySelector('.cms-theme-preview__copy h3')).not.toHaveTextContent('Withholding tax banner');
-    expect(dialog.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(3);
-    expect(dialog.querySelector('.cms-theme-preview__primary')).toHaveTextContent('Pay Tax');
-    expect(dialog.querySelector('.cms-theme-preview__outline')).toHaveTextContent('Pay Travel Tax');
-    expect(dialog.querySelector('.cms-theme-preview__gift')).toHaveTextContent('Gift Tax');
-    expect(dialog.querySelector('.cms-theme-preview__slogan')).toHaveTextContent('আমার করের টাকায় গড়বো স্বদেশ');
+    expect(dialog.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(2);
+    expect(dialog.querySelector('.cms-theme-preview__primary')).toHaveTextContent('Pay Income Tax');
+    expect(dialog.querySelector('.cms-theme-preview__outline')).toHaveTextContent('Other Tax');
+    expect(preview.querySelector('.cms-theme-preview__gift')).toBeNull();
+    expect(preview.querySelector('.cms-theme-preview__slogan')).toBeNull();
   });
 
   it('keeps a non-publisher preview as a local draft and does not call the publish bridge', async () => {
@@ -677,10 +675,10 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button',{name:'Full banner preview'}));
     const restored=await screen.findByRole('dialog',{name:/Full banner preview/});
     expect(restored.querySelector('.cms-theme-preview__copy h3'))
-      .toHaveTextContent('Tax payments, without the confusion');
+      .toHaveTextContent('Pay and Manage Your Taxes Digitally');
     expect(restored.querySelector('.cms-theme-preview__copy h3'))
       .not.toHaveTextContent('Temporary headline not for publishing');
-    expect(restored.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(3);
+    expect(restored.querySelectorAll('.cms-theme-preview__actions span')).toHaveLength(2);
     expect(deps.bridge.mock.calls.filter(([action])=>action==='publish-banner')).toHaveLength(0);
   });
 

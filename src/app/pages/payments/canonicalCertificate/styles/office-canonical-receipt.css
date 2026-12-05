@@ -96,3 +96,8 @@
  .office-canonical-certificate .payment-certificate-document__table :is(th,td) { white-space:normal; overflow-wrap:anywhere; }
  .office-canonical-certificate .payment-certificate-document__table tbody td:nth-child(2) { min-width:0; }
 }
+
+/* Match the Taxpayer document typography without changing Office typography. */
+.office-canonical-certificate {font-family:'Poppins','Noto Sans Bengali',system-ui,sans-serif;}
+.office-canonical-certificate[lang="bn"] {font-family:'Noto Sans Bengali','Poppins',system-ui,sans-serif;}
+.universal-certificate-capture .office-canonical-certificate {--citizen-text:#172033;--citizen-surface:#fff;--citizen-border:#d4dce2;--citizen-muted:#475569;--citizen-primary-dark:#14532d;--citizen-primary-light:#edf6f0;--citizen-bg:#f1f5f4;}

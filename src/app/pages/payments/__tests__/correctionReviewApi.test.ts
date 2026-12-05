@@ -1,5 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { getAuditSqlClient, isSharedAuditMode } from "../../audit/auditSharedSql";
+import {getOfficeCmsAuthClient,isVerifiedOfficeCmsPublisher} from "../../../services/officeCmsBridge";
+vi.mock("../../../services/officeCmsBridge",()=>({getOfficeCmsAuthClient:vi.fn(),isVerifiedOfficeCmsPublisher:vi.fn().mockResolvedValue(false)}));
 import { listOfficeCorrectionInquiries, submitOfficeCorrectionDecision, submitOfficeInitiatedCorrection, listOfficeInitiatedCorrections } from "../correctionReviewApi";
 
 vi.mock("../../audit/auditSharedSql", () => ({
@@ -47,7 +49,7 @@ function setupClient(rpcResults: RpcResult[] = [{
   return client;
 }
 
-afterEach(() => vi.clearAllMocks());
+afterEach(() => {vi.clearAllMocks();vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(false);});
 
 describe("Office correction review SQL adapter", () => {
   it("stays disabled outside the existing shared SQL mode and makes no fallback request", async () => {
@@ -298,4 +300,18 @@ describe("P6 Office initiated correction is durable, bounded and identity scoped
       {sourceConfirmed:false,deliveryState:"ACKNOWLEDGED"},
     ]);
   });
+});
+
+describe("R10 original report Super Admin session",()=>{
+ it("uses only the verified Office session and direct report actions",async()=>{
+  const client=setupClient([{data:{role:"SUPER_ADMIN",items:[{...correction,caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]}],nextCursor:null},error:null},{data:{messageId:"decision",queued:true},error:null}]);
+  vi.mocked(isSharedAuditMode).mockReturnValue(false);
+  vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);
+  vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
+  await expect(listOfficeCorrectionInquiries()).resolves.toMatchObject({role:"SUPER_ADMIN",items:[{availableActions:["APPROVE","REJECT"]}]});
+  expect(client.rpc).toHaveBeenCalledWith("payment_v1_original_report_queue_page",expect.anything());
+  await expect(submitOfficeCorrectionDecision(correction.requestId,"APPROVE","Valid report decision","request")).resolves.toMatchObject({queued:true});
+  expect(client.rpc).toHaveBeenCalledWith("payment_v1_original_report_action",expect.objectContaining({p_action:"APPROVE"}));
+  await expect(submitOfficeCorrectionDecision(correction.requestId,"MAKER_ACKNOWLEDGE","Valid report decision","request")).rejects.toThrow();
+ });
 });
