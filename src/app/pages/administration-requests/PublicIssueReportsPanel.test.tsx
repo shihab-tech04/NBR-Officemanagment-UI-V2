@@ -1,9 +1,12 @@
 import { render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { PublicIssueReportsPanel } from './PublicIssueReportsPanel';
 import { callOfficeCmsBridge } from '../../services/officeCmsBridge';
 
+const language=vi.hoisted(()=>({value:'en'}));
+vi.mock('react-i18next',()=>({useTranslation:()=>({i18n:{language:language.value}})}));
+afterEach(()=>{language.value='en';});
 vi.mock('../../services/officeCmsBridge',()=>({callOfficeCmsBridge:vi.fn()}));
 const row = {
   id:'12345678-1234-4234-8234-123456789abc',
@@ -90,6 +93,24 @@ describe('verified Office bridge public report review',()=>{
     expect(screen.queryByText(row.details)).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'KRB-123456781234'})).not.toBeInTheDocument();
     expect(screen.queryByRole('button',{name:'Save review'})).not.toBeInTheDocument();
+  });
+  it('switches the existing review into Bengali without changing the draft or reference',async()=>{
+    const mock=mockBridge();
+    const user=userEvent.setup();
+    const {rerender}=render(<PublicIssueReportsPanel/>);
+    await user.click(await screen.findByRole('button',{name:'KRB-123456781234'}));
+    await user.type(screen.getByRole('textbox',{name:'Internal review note'}),'Checking the case');
+    language.value='bn';rerender(<PublicIssueReportsPanel/>);
+    expect(screen.getByRole('heading',{name:'পর্যালোচনা KRB-123456781234'})).toBeInTheDocument();
+    expect(screen.getByRole('textbox',{name:'অভ্যন্তরীণ পর্যালোচনা নোট'})).toHaveValue('Checking the case');
+    await user.type(screen.getByRole('searchbox',{name:'রিপোর্ট খুঁজুন'}),'পেমেন্টের সমস্যা');
+    expect(screen.getByRole('button',{name:'KRB-123456781234'})).toBeInTheDocument();
+    await user.selectOptions(screen.getByRole('combobox',{name:'পর্যালোচনার অবস্থা'}),'in_review');
+    await user.click(screen.getByRole('button',{name:'পর্যালোচনা সংরক্ষণ করুন'}));
+    await waitFor(()=>expect(mock).toHaveBeenCalledWith('review-public-report',{
+      reportId:row.id,expectedUpdatedAt:row.updated_at,status:'in_review',note:'Checking the case',
+    }));
+    expect(await screen.findByText('অবস্থা TaxPay SQL-এ সংরক্ষিত হয়েছে।')).toBeInTheDocument();
   });
   it('fails closed when the verified bridge denies access',async()=>{
     vi.mocked(callOfficeCmsBridge).mockReset().mockRejectedValue(new Error('Forbidden'));
