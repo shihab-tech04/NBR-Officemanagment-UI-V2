@@ -7,6 +7,7 @@ import { BannerFullPreview } from './BannerFullPreview';
 import { analyzeCroppedBanner, EMPTY_PALETTE, FALLBACK_PALETTE, PALETTE_KEYS, validateBannerPalette, type BannerPalette } from './bannerPalette';
 import '../../../styles/content-management.css';
 import { SiteLogoPanel } from './SiteLogoPanel';
+import { PublicIssueReportsPanel, usePublicReportCopy } from './PublicIssueReportsPanel';
 import { ImageCropDialog } from './ImageCropDialog';
 import { IMAGE_FILE_ACCEPT, MAX_IMAGE_BYTES } from './imageCrop';
 import { verifyPublicImage } from './verifyPublicImage';
@@ -77,7 +78,8 @@ function isBannerVersionConflict(error: unknown) {
 }
 
 export function ContentManagementPage() {
-  const [tab, setTab] = useState<'banners' | 'logo'>('banners');
+  const {copy:publicReportCopy}=usePublicReportCopy();
+  const [tab, setTab] = useState<'banners' | 'logo' | 'reports'>('banners');
   const [banners, setBanners] = useState<Banner[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Banner | null>(null);
@@ -467,8 +469,9 @@ export function ContentManagementPage() {
     <div className="tab-bar" role="tablist" aria-label="Content type">
       <button type="button" role="tab" aria-selected={tab === 'banners'} className={`tab-bar__tab${tab === 'banners' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('banners')}>Banner</button>
       <button type="button" role="tab" aria-selected={tab === 'logo'} className={`tab-bar__tab${tab === 'logo' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('logo')}>Site Logo</button>
+      {authState === 'authorized' && authUid && <button type="button" role="tab" aria-selected={tab === 'reports'} className={`tab-bar__tab${tab === 'reports' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('reports')}>{publicReportCopy.title}</button>}
     </div>
-    {tab === 'logo' ? <SiteLogoPanel cms={cms} canPublish={authState === 'authorized'} /> : <div className="cms-layout">
+    {tab === 'logo' ? <SiteLogoPanel cms={cms} canPublish={authState === 'authorized'} /> : tab === 'reports' ? (authState === 'authorized' && authUid ? <PublicIssueReportsPanel key={authUid} /> : <p role="alert">{publicReportCopy.denied}</p>) : <div className="cms-layout">
         <section className="cms-panel cms-list" aria-label="Banner list">
           <div className="cms-panel__heading cms-list__heading"><h2>Banners <span className="cms-count">{banners.length}</span></h2><button type="button" className="cms-add-button" disabled={busy} onClick={() => { if (!editing || window.confirm('Discard unsaved banner changes?')) addBanner(); }}><Plus size={16}/> Add banner</button></div>
           {banners.map((row, index) => <button key={row.id} type="button" className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => { if (editing && row.id !== selectedId && !window.confirm('Discard unsaved banner changes?')) return; setNewDraft(null); setSelectedId(row.id); setEditing(false); setVersionConflict(null); }}>

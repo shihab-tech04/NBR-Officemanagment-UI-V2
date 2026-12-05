@@ -304,7 +304,7 @@ describe("P6 Office initiated correction is durable, bounded and identity scoped
 
 describe("R10 original report Super Admin session",()=>{
  it("uses only the verified Office session and direct report actions",async()=>{
-  const client=setupClient([{data:{role:"SUPER_ADMIN",items:[{...correction,caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]}],nextCursor:null},error:null},{data:{messageId:"decision",queued:true},error:null}]);
+  const client=setupClient([{data:{role:"SUPER_ADMIN",items:[{...correction,caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]}],nextCursor:null},error:null},{data:{role:"SUPER_ADMIN",items:[],nextCursor:null},error:null},{data:{messageId:"decision",queued:true},error:null}]);
   vi.mocked(isSharedAuditMode).mockReturnValue(false);
   vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);
   vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
@@ -313,5 +313,15 @@ describe("R10 original report Super Admin session",()=>{
   await expect(submitOfficeCorrectionDecision(correction.requestId,"APPROVE","Valid report decision","request")).resolves.toMatchObject({queued:true});
   expect(client.rpc).toHaveBeenCalledWith("payment_v1_original_report_action",expect.objectContaining({p_action:"APPROVE"}));
   await expect(submitOfficeCorrectionDecision(correction.requestId,"MAKER_ACKNOWLEDGE","Valid report decision","request")).rejects.toThrow();
+ });
+});
+
+describe('WS04 direct ordinary correction routing',()=>{
+ it('reads separate ordinary and report lanes and submits to the matching RPC',async()=>{
+ const client=setupClient([{data:{role:'SUPER_ADMIN',items:[],nextCursor:null},error:null},{data:{role:'SUPER_ADMIN',items:[{...correction,caseKind:'CORRECTION_REVIEW',availableActions:['APPROVE','REJECT']}],nextCursor:null},error:null},{data:{messageId:'ordinary',queued:true},error:null}]);
+ vi.mocked(isSharedAuditMode).mockReturnValue(false);vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
+ await expect(listOfficeCorrectionInquiries()).resolves.toMatchObject({role:'SUPER_ADMIN',items:[{caseKind:'CORRECTION_REVIEW',availableActions:['APPROVE','REJECT']}]});
+ await expect(submitOfficeCorrectionDecision(correction.requestId,'APPROVE','Verified correction request','request','CORRECTION_REVIEW')).resolves.toMatchObject({queued:true});
+ expect(client.rpc).toHaveBeenCalledWith('payment_v1_correction_officer_action',expect.objectContaining({p_action:'APPROVE'}));
  });
 });
