@@ -14,7 +14,10 @@ const methods=new Set<ChallanReceipt['paymentMethod']>([
  'BKASH','NAGAD','ROCKET','SONALI_E_SHEBA','A_CHALLAN_CARD',
  'BEFTN_RTGS','INTERNET_BANKING','VISA','MASTERCARD','BANK_BRANCH','SIMULATED'
 ]);
+import {verifiedCorrectionAttributions} from '../contracts/correctionAttributionReadback';
+
 interface StoredPayment {
+ correctionAttributions?:unknown;
  id:string;service:string;amountMinor:number;status:string;createdAt:string;
  details?:Record<string,unknown>;
 }
@@ -217,6 +220,16 @@ function reusableAccountingLines(
 }
 /** Validate snapshot against immutable database transaction identity and amount. */
 export function makeConfirmedReceipt(tx:StoredPayment):ChallanReceipt{
+ const receipt=makeOriginalConfirmedReceipt(tx);
+ // Never trust correction metadata embedded in an immutable user-supplied
+ // receipt snapshot. Only the separately returned scoped server read model.
+ delete receipt.correctionAttributions;
+ const verified=verifiedCorrectionAttributions(tx.correctionAttributions,receipt,true);
+ if(verified!==undefined)receipt.correctionAttributions=verified;
+ return receipt;
+}
+
+function makeOriginalConfirmedReceipt(tx:StoredPayment):ChallanReceipt{
  if(!validCertificateTransactionId(tx.id)||tx.status!=='SIMULATED_SUCCESS'||
     !serviceCodes.has(tx.service as PaymentCategory)||!Number.isSafeInteger(tx.amountMinor)||tx.amountMinor<=0)
    throw new Error('Payment record cannot be certified');

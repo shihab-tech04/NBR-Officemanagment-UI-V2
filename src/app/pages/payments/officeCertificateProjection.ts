@@ -1,6 +1,7 @@
 import type { StoryPayment } from './story1OfficeApi';
 import type { ChallanReceipt } from './canonicalCertificate/types/tax';
 import { makeConfirmedReceipt } from './canonicalCertificate/services/confirmedPaymentCertificate';
+import { verifiedCorrectionAttributions } from './canonicalCertificate/contracts/correctionAttributionReadback';
 import { buildPaymentCertificateModel, canViewPaymentCertificate } from './canonicalCertificate/services/paymentCertificateModel';
 import { getOfficePaymentItems, parseOfficeMoneyMinor } from './officeTransactionDetails';
 
@@ -37,6 +38,18 @@ export function officeCertificateReceipt(source:StoryPayment|null, selectedRef:u
         assessmentYear:line.assessmentYear!,paymentServiceEn:line.descriptionEn,
         paymentServiceBn:line.descriptionBn,amountMinor:line.amountMinor,economicCode:line.economicCode,
       }))};
+    // A validated whole-parent overlay is not automatically authorized in a
+    // narrower receipt. Retain only the exact selected allocation identities,
+    // and revalidate against the original immutable subset (parent indices stay unchanged).
+    delete scoped.correctionAttributions;
+    if(receipt.correctionAttributions!==undefined){
+      const ids=new Set(scoped.allocationItems!.map(item=>item.allocationId));
+      const selected=receipt.correctionAttributions.filter(item=>ids.has(item.allocationId));
+      if(selected.length){
+        const verified=verifiedCorrectionAttributions(selected,scoped);
+        if(verified!==undefined)scoped.correctionAttributions=verified;
+      }
+    }
     return canViewPaymentCertificate(scoped)?scoped:null;
   }catch{return null;}
 }

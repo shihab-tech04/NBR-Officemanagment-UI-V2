@@ -51,3 +51,30 @@ describe('Latest shared certificate contract',()=>{
    expect(buildPaymentCertificateModel({...travel,assessmentYear:'invalid'})?.assessmentYears).toEqual([]);
  });
 });
+
+
+describe('Authorized correction attribution readback boundary',()=>{
+ const original=officeCertificateReceipt(base,id,'৳50')!;
+ const heads=[{...original.items[0],headNameEn:'Penalty',totalAmount:50,penaltyAmount:50},{...original.items[0],headNameEn:'Penalty',totalAmount:25,penaltyAmount:25}];
+ const allocations=[{allocationId:'line-a',taxpayerTin:'222222222222',taxpayerName:'Recipient One',assessmentYear:'2026-27',amountMinor:5000,headId:120},{allocationId:'line-b',taxpayerTin:'333333333333',taxpayerName:'Recipient Two',assessmentYear:'2026-27',amountMinor:2500,headId:120}];
+ const snapshot={...original,totalAmount:75,items:heads,allocationItems:allocations.map(a=>({allocationId:a.allocationId,taxpayerTin:a.taxpayerTin,taxpayerName:a.taxpayerName,assessmentYear:a.assessmentYear,amountMinor:a.amountMinor,paymentServiceEn:'Penalty',paymentServiceBn:'Penalty',economicCode:heads[0].economicCode}))};
+ const combined={...base,amountMinor:7500,details:{...base.details,allocationContractVersion:3,allocations,lines:heads,receiptSnapshot:snapshot}};
+ const rows=allocations.map((a,index)=>({paymentId:id,allocationId:a.allocationId,allocationIndex:index,receiptReference:original.challanNo,amountMinor:a.amountMinor,originalAttribution:{assessmentYear:'2026-27',circle:'Circle A',headCode:heads[0].economicCode},correctedAttribution:{assessmentYear:'2025-26',circle:'Circle A',headCode:heads[0].economicCode},decisions:[{caseId:'90000000-0000-4000-8000-00000000000'+(index+1),decisionMessageId:'90000000-0000-4000-8000-00000000002'+(index+1),sourceProject:'original',occurredAt:'2026-12-05T10:00:00Z',changes:{assessmentYear:'2025-26'}}],conflictingFields:[],status:'APPLIED',financialEffectMinor:null}));
+ it('retains exact separately returned whole-parent attribution and the immutable original amounts, reference and years',()=>{
+   const receipt=officeCertificateReceipt({...combined,correctionAttributions:rows},id,'৳75');
+   expect(receipt).not.toBeNull();expect(receipt?.correctionAttributions).toEqual(rows);
+   expect(receipt?.allocationItems?.map(a=>[a.allocationId,a.assessmentYear,a.amountMinor])).toEqual([['line-a','2026-27',5000],['line-b','2026-27',2500]]);
+   expect(buildPaymentCertificateModel(receipt!)?.totalMinor).toBe(7500);expect(receipt?.challanNo).toBe(original.challanNo);
+ });
+ it('revalidates exact scoped allocation without exposing the other recipient or resetting its parent index',()=>{
+   const receipt=officeCertificateReceipt({...combined,correctionAttributions:rows},id,'৳25','333333333333','2026-27');
+   expect(receipt).not.toBeNull();expect(receipt?.correctionAttributions).toEqual([rows[1]]);
+   expect(receipt?.allocationItems?.map(a=>a.allocationId)).toEqual(['line-b']);expect(buildPaymentCertificateModel(receipt!)?.totalMinor).toBe(2500);
+   expect(officeCertificateReceipt({...combined,correctionAttributions:[rows[0]]},id,'৳25','333333333333')?.correctionAttributions).toBeUndefined();
+ });
+ it('ignores forged snapshot attribution and rejects malformed, wrong allocation, parent, amount or reference readback',()=>{
+   const forged={...combined,details:{...combined.details,receiptSnapshot:{...snapshot,correctionAttributions:rows}}};
+   const receipt=officeCertificateReceipt(forged,id,'৳75');expect(receipt).not.toBeNull();expect(receipt?.correctionAttributions).toBeUndefined();
+   for(const bad of [{...rows[0],allocationId:'unrelated'},{...rows[0],amountMinor:1},{...rows[0],receiptReference:'wrong'},{...rows[0],paymentId:rows[0].decisions[0].caseId},{...rows[0],financialEffectMinor:1},{...rows[0],allocationIndex:1}])expect(officeCertificateReceipt({...combined,correctionAttributions:[bad]},id,'৳75')).toBeNull();
+ });
+});

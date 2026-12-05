@@ -5,6 +5,8 @@ const ENDPOINT='https://ihbtabrvmyiwikqqbhrf.supabase.co/functions/v1/demo-story
 export type GiftTaxDetails = {donor:{tin:string;name:string};donee:{tin:string;name:string;tag:string;relationship:string|null;otherLabel:string|null};giftAmountMinor:number;estimatedTaxMinor:number;giftDate:string;description:string;remarks:string};
 export type StoryPayment = {
   id:string;service:string;amountMinor:number;status:string;createdAt:string;certificateReference?:string;
+  /** Server readback only; validate against the original allocation before use. */
+  correctionAttributions?:unknown;
   details?:{
     payerId?:string;payerName?:string;payerTin?:string;taxpayerName?:string;taxpayerTin?:string;assessmentYear?:string;
     taxZone?:string;taxCircle?:string;receiptReference?:string;
