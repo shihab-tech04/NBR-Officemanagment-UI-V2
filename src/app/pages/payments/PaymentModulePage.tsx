@@ -1,5 +1,5 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
-import { useNavigate } from 'react-router';
+import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, CreditCard, FilePlus2, Wallet } from 'lucide-react';
 import { PaymentRecordList } from './PaymentRecordList';
@@ -30,6 +30,7 @@ import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJ
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
 import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
+import { emptyOverviewFilters, filterOverviewLines, overviewLines, overviewParents, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { buildOfficeBeneficiaryDirectoryRows, buildTaxpayer360BeneficiaryProjection } from './officeBeneficiaryDirectory';
 import {
@@ -156,8 +157,18 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const displayRecord = (value:string) => localizeRecordValue(value,translateTables,i18n.resolvedLanguage);
   const displayEventDate = (value:string) => formatLocalizedDateTime(value,i18n.resolvedLanguage);
   const navigate = useNavigate();
+  const location = useLocation();
   const current:PaymentPage = pages.includes(page as PaymentPage) ? page as PaymentPage : 'overview';
   const [scopeYear,setScopeYear] = useState('all');
+  // Overview and Transactions use different route components. Keep the
+  // applied dashboard selection on its history entry so Back can restore it.
+  const overviewFilters:OverviewFilters = location.state?.overviewFilters ?? emptyOverviewFilters;
+  const overviewPeriod:OverviewPeriod = location.state?.overviewPeriod ?? 'daily';
+  const transactionOverviewFilters:OverviewFilters|null|undefined = current==='transactions' && !paymentId
+    ? location.state?.transactionOverviewFilters
+    : undefined;
+  const updateOverviewSelection=(filters:OverviewFilters,period:OverviewPeriod)=>
+    navigate(location.pathname,{replace:true,preventScrollReset:true,state:{overviewFilters:filters,overviewPeriod:period}});
   const [paymentDataset,setPaymentDataset] = useState<'reference'|'scenarios'|'connected'>('reference');
   const [liveTransactions,setLiveTransactions] = useState<SimulationTransaction[]>([]);
   const [liveNotices,setLiveNotices] = useState<SimulationNotice[]>([]);
@@ -467,7 +478,15 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   // Payment Overview and Transactions always show TaxPay-submitted SQL demo rows,
   // never historical reference fixtures or private simulated-ledger examples.
   const allRows=current==='transactions'||current==='overview'?storyRows:paymentDataset==='reference'?samplePayments:paymentDataset==='scenarios'?demoGlobalRows:[...storyRows,...liveTransactionRows(liveTransactions)];
-  const scopedPayments=scopeYear==='all'?allRows:allRows.filter(p=>p.assessment_year.split(', ').some(y=>y.replace('–','-')===scopeYear));
+  const overviewTransactionIds=useMemo(()=>{
+    if(!transactionOverviewFilters)return null;
+    const matches=filterOverviewLines(overviewLines(storyPayments),transactionOverviewFilters);
+    return new Set(overviewParents(matches).map(payment=>payment.id));
+  },[storyPayments,transactionOverviewFilters]);
+  const scopedPayments=overviewTransactionIds
+    ? storyRows.filter(row=>overviewTransactionIds.has(row.key))
+    : transactionOverviewFilters===null ? storyRows
+    : scopeYear==='all'?allRows:allRows.filter(p=>p.assessment_year.split(', ').some(y=>y.replace('–','-')===scopeYear));
   const yearSelect=<AppSelectField id="payment-year-scope" label={t('yearScope')} value={scopeYear} onChange={setScopeYear} compact
     options={[{value:'all',label:t('allYears')},...Array.from(new Set([...referencePayments.map(p=>p.ay.replace('–','-')),...demoTransactions.flatMap(tx=>tx.allocations.map(a=>a.assessmentYear)),...storyRows.flatMap(row=>row.assessment_year.split(', ').map(year=>year.trim().replace('–','-')).filter(year=>year!=='—'))])).sort().reverse().map(y=>({value:y,label:y}))]}/>;
   // The directory follows the same 30 selectable Taxpayer preview accounts,
@@ -788,15 +807,26 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   );
   const overview=()=> <>
     {toolbar(t('overview'))}
-    <OfficePaymentReferenceOverview payments={storyPayments} year={scopeYear} onSelectYear={setScopeYear}
+    <OfficePaymentReferenceOverview payments={storyPayments}
+      filters={overviewFilters} onChangeFilters={filters=>updateOverviewSelection(filters,overviewPeriod)}
+      period={overviewPeriod} onChangePeriod={period=>updateOverviewSelection(overviewFilters,period)}
       language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} loading={storyLoading} error={storyError}
       showSummary={kpiOpen} formatCount={displayNumber} formatDate={displayEventDate}
-      onOpenPayment={row=>view(row,t('transactions'))} onViewTransactions={()=>goto('transactions')}
+      onOpenPayment={row=>view(row,t('transactions'))} onViewTransactions={()=>{
+        navigate('/payments/transactions',{
+          state:Object.values(overviewFilters).some(Boolean)?{transactionOverviewFilters:overviewFilters}:null,
+        });
+      }}
       onViewCorrections={()=>goto('corrections')} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
 
   </>;
   const transactions=()=> <>
     {toolbar(t('transactions'))}
+    {transactionOverviewFilters&&<div className="table-page__actions">
+      <SecondaryButton size="sm" onClick={()=>navigate(location.pathname,{replace:true,state:{transactionOverviewFilters:null}})}>
+        {i18n.resolvedLanguage?.startsWith('bn')?'সব লেনদেন দেখুন':'Show all transactions'}
+      </SecondaryButton>
+    </div>}
     {storyLoading?<p className="table-page__desc" role="status">Loading transactions…</p>:null}
     {storyError?<p className="table-page__desc" role="alert">{storyError}</p>:null}
     {paymentLinkUnavailable&&<p className="table-page__desc" role="alert">
@@ -917,6 +947,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           filters={taxpayerPaymentsProjection.filters}
           initialFilters={dashboardPaymentFilterSeed??undefined}
           mobileMapping={taxpayerPaymentsProjection.mobileMapping}
+          tableNote={taxpayerPaymentsProjection.rows.some(row=>
+            row.financial_receipt_status==='Payment record saved' && row.ledger_status==='Tax credit not verified')
+            ? t('taxpayerPaymentSimulationNote') : undefined}
           emptyMessage={t('noSampleRecords')}
           onFiltersChange={setTaxpayerPaymentFilters}
           onOpen={record=>view(resolveTaxpayer360TransactionRow(record),t('transactions'))}

@@ -256,6 +256,7 @@
   "ledgerNotVerified": "A verified tax ledger is not connected. Open Payments to inspect linked sample transactions; they do not establish tax credits.",
   "search_taxpayers": "Search by taxpayer name or TIN",
   "correctionsNotVerified": "No verified correction cases are linked to this taxpayer yet. Example cases from other profiles are deliberately excluded.",
+  "taxpayerPaymentSimulationNote": "Payment record saved for completed simulated transactions. Tax credit not verified.",
   "transactionHistory": "Transaction history",
   "search_taxpayer_payments": "Search payment head, reference, TIN or payer",
   "search_taxpayer_beneficiaries": "Search beneficiary, TIN, tag or payment reference",

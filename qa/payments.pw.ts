@@ -1,5 +1,5 @@
+import { installIsolatedOfficeOfficer, isolatedOfficePreviewRows } from './isolated-office-officer';
 import { test, expect } from '@playwright/test';
-import { installIsolatedOfficeOfficer } from './isolated-office-officer';
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'];
 const viewports = [
   {width:1440,height:900}, {width:1280,height:800}, {width:1024,height:768},
@@ -174,6 +174,7 @@ test('mobile transaction cards have an explicit View Details action', async({pag
 });
 
 test('Taxpayer 360 table opens full detail with Dashboard default; breadcrumb returns to list; unverified credits are never fabricated', async({page})=>{
+  await page.route('**/rest/v1/sim_payment_users?*', route => route.fulfill({ json: isolatedOfficePreviewRows }));
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/payments/taxpayer-360');
   await expect(page.locator('.payment-module__table-card .card-table tbody tr').first()).toBeVisible({timeout:18000});
@@ -702,6 +703,16 @@ test('reference Overview uses the source feed, scopes global filters and opens e
   await form.getByRole('button',{name:'Apply filters',exact:true}).click();
   await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(3);
   await expect(root.locator('.stat-card').nth(1)).toHaveAttribute('aria-label','Total transactions: 3');
+  await expect(analytics.locator('.applied-chips')).toBeVisible();
+  await root.getByRole('button',{name:'Total transactions: 3'}).click();
+  const transactions=page.getByTestId('payment-transactions');
+  await expect(transactions.locator('.card-table tbody tr')).toHaveCount(3);
+  await transactions.getByRole('button',{name:'Show all transactions'}).click();
+  await expect(transactions.locator('.card-table tbody tr')).toHaveCount(5);
+  await expect(transactions.getByRole('button',{name:'Show all transactions'})).toHaveCount(0);
+  await page.goBack();
+  await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(3);
+  await expect(analytics.getByRole('button',{name:'Weekly',exact:true})).toHaveAttribute('aria-pressed','true');
   await expect(analytics.locator('.applied-chips')).toBeVisible();
   await analytics.getByRole('button',{name:'Clear all',exact:true}).click();
   await expect(root.locator('.office-ref-activity .card-table tbody tr')).toHaveCount(5);

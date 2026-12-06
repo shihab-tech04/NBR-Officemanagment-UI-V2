@@ -12,7 +12,9 @@ import {
   type BannerPalette,
 } from '../src/app/pages/administration-requests/bannerPalette.ts';
 
-const projectUrl='https://eyqhoavnitkrajvyqvxn.supabase.co';
+const projectUrl=process.env.TAXPAY_PUBLIC_URL;
+if(projectUrl!=='https://gmuhitmaynfhipcvbvkh.supabase.co')
+ throw new Error('The published artwork audit must use the primary Taxpayer project');
 const publicKey=process.env.TAXPAY_PUBLIC_KEY;
 if(!publicKey) throw new Error('Missing publishable public read key');
 type BannerRow=BannerPalette&{
@@ -97,37 +99,58 @@ if(report.some(row=>row.publishedValidation||row.generatedValidation))
 const liveBrowser=await chromium.launch({headless:true});
 const verifiedScreens=[];
 try{
-  const page=await liveBrowser.newPage({viewport:{width:1280,height:820}});
+  const page=await liveBrowser.newPage({viewport:{width:1280,height:820},reducedMotion:'reduce'});
   await page.goto('https://shihab-tech04.github.io/nbr-taxpay/?action=landing',
     {waitUntil:'domcontentloaded',timeout:45000});
-  await page.waitForFunction(()=>
-    document.querySelectorAll('.public-hero-carousel__slide[data-banner-palette="image"]').length===5,
-    {timeout:45000});
   for(const width of [1280,390]){
     await page.setViewportSize({width,height:820});
-    const observed=await page.evaluate(()=>{
-      const slides=[...document.querySelectorAll('.public-hero-carousel__slide')] as HTMLElement[];
-      return slides.map(slide=>{
-        const heading=slide.querySelector('h1,h2') as HTMLElement | null;
-        const body=slide.querySelector('.citizen-public-hero__copy > p') as HTMLElement | null;
-        // Pay Tax is the fixed filled brand action on every slide. The image-derived
-        // outline belongs to Pay Travel Tax across the fixed-left carousel.
-        const button=slide.querySelector('.public-hero-carousel__travel') as HTMLElement | null;
-        const art=slide.querySelector('img') as HTMLElement | null;
+    const slider=page.getByTestId('slider2').filter({visible:true});
+    const layers=slider.getByTestId('slider2-artwork');
+    await page.waitForFunction(expectedCount=>{
+      const visible=[...document.querySelectorAll<HTMLElement>('[data-testid="slider2"]')]
+        .find(node=>node.getClientRects().length&&node.offsetWidth>0);
+      return visible?.querySelectorAll('[data-testid="slider2-artwork"][data-banner-palette="image"]').length===expectedCount;
+    },banners.length,{timeout:45000});
+
+    const ids=await layers.evaluateAll(nodes=>nodes.map(node=>node.getAttribute('data-banner-id')));
+    if(ids.length!==banners.length||new Set(ids).size!==banners.length)
+      throw Error('Unexpected live carousel IDs at '+width+'px');
+    const observed=[];
+    const frame=slider.getByRole('region',{name:'Tax payment service banners'});
+    for(let index=0;index<ids.length;index++){
+      await slider.getByRole('button',{name:'Go to slide '+(index+1),exact:true}).click();
+      const layer=layers.nth(index);
+      await layer.locator('img').waitFor({state:'visible',timeout:15000});
+      await page.waitForFunction(({id})=>{
+        const layers=[...document.querySelectorAll<HTMLElement>('[data-testid="slider2-artwork"][data-active="true"]')];
+        return layers.some(layer=>{
+          const image=layer.querySelector('img');
+          return layer.dataset.bannerId===id&&layer.offsetWidth>0&&image?.complete&&image.naturalWidth>0;
+        });
+      },{id:ids[index]},{timeout:15000});
+      observed.push(await frame.evaluate(node=>{
+        const active=node.querySelector<HTMLElement>('[data-testid="slider2-artwork"][data-active="true"]');
+        const heading=node.querySelector('h1');
+        const body=node.querySelector('[data-testid="home2-hero-copy"] p');
+        const primary=node.querySelector('[data-testid="home2-pay"]');
+        const secondary=node.querySelector('[data-testid="home2-other"]');
+        const art=active?.querySelector('img');
+        if(!active||!heading||!body||!primary||!secondary||!art)throw Error('Incomplete live Slider 2');
         return {
-          id:slide.dataset.bannerService,
-          background:getComputedStyle(slide).backgroundColor,
-          heading:heading?getComputedStyle(heading).color:null,
-          body:body?getComputedStyle(body).color:null,
-          outline:border(button),
-          buttonText:button?getComputedStyle(button).color:null,
-          imageFit:art?getComputedStyle(art).objectFit:null,
-          palette:slide.dataset.bannerPalette,
+          id:active.dataset.bannerId,
+          background:getComputedStyle(node).backgroundColor,
+          artworkBackground:getComputedStyle(active).backgroundColor,
+          heading:getComputedStyle(heading).color,
+          body:getComputedStyle(body).color,
+          outline:getComputedStyle(node).borderTopColor,
+          buttonOutline:getComputedStyle(secondary).borderTopColor,
+          buttonText:getComputedStyle(secondary).color,
+          primaryBackground:getComputedStyle(primary).backgroundColor,
+          imageFit:getComputedStyle(art).objectFit,
+          palette:active.dataset.bannerPalette,
         };
-        function border(node:HTMLElement|null){return node?getComputedStyle(node).borderTopColor:null;}
-      });
-    });
-    if(observed.length!==banners.length)throw Error('Unexpected live carousel count at '+width);
+      }));
+    }
     const toRgb=(hex:string|null)=>{
       if(!hex)return null;
       const v=[1,3,5].map(i=>parseInt(hex.slice(i,i+2),16));
@@ -144,8 +167,11 @@ try{
         const actual=live[key as keyof typeof expected];
         if(actual!==value)throw Error(row.id+' '+width+'px '+key+' CSS mismatch: '+actual+' vs SQL '+value);
       }
-      if(live.buttonText!==expected.outline||live.imageFit!=='contain'||live.palette!=='image')
-        throw Error(row.id+' '+width+'px CTA or image fit mismatch: '+JSON.stringify(live));
+      const expectedFit=width===1280?'cover':'contain';
+      if(live.artworkBackground!==expected.background||live.buttonOutline!==expected.outline||
+        live.buttonText!==expected.outline||live.primaryBackground!=='rgb(47, 85, 164)'||
+        live.imageFit!==expectedFit||live.palette!=='image')
+        throw Error(row.id+' '+width+'px artwork or CTA mismatch: '+JSON.stringify(live));
     }
     console.log('LIVE_TAXPAY_COMPUTED_COLORS_PASS '+width+'px '+banners.length+' banners');
     verifiedScreens.push({width,banners:observed});

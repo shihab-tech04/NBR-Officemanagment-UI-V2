@@ -34,3 +34,11 @@ export async function installIsolatedOfficeOfficer(page:Page):Promise<void>{
    sessionStorage.setItem(storageKey,JSON.stringify(value));
  },{storageKey:'nbr-office-management-cms-session',value:session});
 }
+
+export const isolatedOfficePreviewRows = Array.from({ length: 30 }, (_, index) => {
+ const number = index + 1;
+ const role = number === 3 || (number > 10 && number % 7 === 0) ? 'WITHHOLDING_AGENT'
+   : number === 2 || (number > 10 && number % 5 === 0) ? 'TAXPAYER_CORPORATE'
+   : 'TAXPAYER_INDIVIDUAL';
+ return { id: 'user' + number, role_code: role };
+});
