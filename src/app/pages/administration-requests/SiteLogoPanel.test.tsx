@@ -145,6 +145,37 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
     const user=userEvent.setup();const cms=logoCms('conflict');render(<SiteLogoPanel cms={cms.client} canPublish/>);
     await prepareLogo(user);await user.click(screen.getByRole('button',{name:'Publish to TaxPay'}));
     expect(await screen.findByText(/Logo changed in another session/)).toBeInTheDocument();
+    expect(screen.getByText(/Your cropped logo is preserved\. Use Refresh to load the latest saved version/i)).toBeInTheDocument();
     expect(screen.getByAltText('Korbritto TaxPay logo preview').getAttribute('src')).not.toContain('https://images.test/logos/');
+  });
+  it('renders all four placement previews including Public footer 120 x 40 px slot and version badge',async()=>{
+    const cms=logoCms();render(<SiteLogoPanel cms={cms.client}/>);
+    await screen.findByRole('button',{name:'Edit logo'});
+    expect(screen.getByText('v9')).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Desktop header'})).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Mobile header'})).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Public footer'})).toBeInTheDocument();
+    expect(screen.getByText('120 × 40 px slot')).toBeInTheDocument();
+    expect(screen.getByRole('heading',{name:'Taxpayer sidebar'})).toBeInTheDocument();
+    expect(screen.getByAltText('Public footer logo preview')).toBeInTheDocument();
+  });
+  it('shows loading state and recovers via Retry when initial logo load fails',async()=>{
+    const user=userEvent.setup();
+    let failFirst=true;
+    const client={
+      from:vi.fn(()=>({select:vi.fn(()=>({eq:()=>({single:async()=>{
+        if(failFirst){failFirst=false;return {data:null,error:new Error('Logo read failed')};}
+        return {data:{id:'primary',image_path:null,image_width:null,image_height:null,version:9,updated_at:'2026-10-29T00:00:00Z'},error:null};
+      }})}))})),
+      channel:()=>({on:vi.fn().mockReturnThis(),subscribe:vi.fn().mockReturnThis()}),
+      removeChannel:vi.fn(async()=>{}),
+      storage:{from:()=>({getPublicUrl:(path:string)=>({data:{publicUrl:'https://images.test/'+path}})})},
+    } as unknown as SupabaseClient;
+    render(<SiteLogoPanel cms={client}/>);
+    expect(await screen.findByText('Could not load the current TaxPay site logo.')).toBeInTheDocument();
+    expect(screen.queryByText(/Current Korbritto brand/)).not.toBeInTheDocument();
+    await user.click(screen.getByRole('button',{name:'Retry'}));
+    expect(await screen.findByRole('button',{name:'Edit logo'})).toBeInTheDocument();
+    expect(screen.getByText('120 × 40 px slot')).toBeInTheDocument();
   });
 });

@@ -101,4 +101,27 @@ describe('image crop dialog', () => {
     expect(cancel).toHaveBeenCalledOnce();
     expect(apply).not.toHaveBeenCalled();
   });
+
+  it('shows a single alert and disables crop controls when an image fails validation', async () => {
+    const { validateImageFile } = await import('./imageCrop');
+    vi.mocked(validateImageFile).mockRejectedValueOnce(new Error('Unsupported file format.'));
+    render(<ImageCropDialog file={new File(['bad'], 'bad.gif', { type: 'image/gif' })}
+      title="desktop banner" outputWidth={2172} outputHeight={724} onCancel={vi.fn()} onApply={vi.fn()} />);
+    const alerts = await screen.findAllByRole('alert');
+    expect(alerts).toHaveLength(1);
+    expect(alerts[0]).toHaveTextContent('Unsupported file format.');
+    expect(screen.getByText('Image preview unavailable.')).toBeInTheDocument();
+    expect(screen.getByRole('combobox', { name: /save as/i })).toBeDisabled();
+    expect(screen.getByRole('slider', { name: /horizontal/i })).toBeDisabled();
+    expect(screen.getByRole('slider', { name: /vertical/i })).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Apply crop' })).toBeDisabled();
+  });
+
+  it('displays percentage readouts for horizontal and vertical pan sliders', async () => {
+    render(<ImageCropDialog file={new File(['png'], 'photo.png', { type: 'image/png' })}
+      title="desktop banner" outputWidth={2172} outputHeight={724} onCancel={vi.fn()} onApply={vi.fn()} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply crop' })).toBeEnabled());
+    expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.getAllByText('0%')).toHaveLength(2);
+  });
 });

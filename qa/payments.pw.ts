@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test';
-import { installIsolatedOfficeOfficer } from './isolated-office-officer';
+import { installIsolatedOfficeOfficer, isolatedOfficePreviewRows } from './isolated-office-officer';
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'];
 const viewports = [
   {width:1440,height:900}, {width:1280,height:800}, {width:1024,height:768},
@@ -175,13 +175,9 @@ test('mobile transaction cards have an explicit View Details action', async({pag
 
 test('Taxpayer directory restores a TIN search after viewing a profile',async({page})=>{
   let available=false;
-  await page.route('**/rest/v1/sim_payment_users?*',route=>available?route.fulfill({json:Array.from({length:30},(_,index)=>{
-    const number=index+1;
-    const role=number===3||(number>10&&number%7===0)?'WITHHOLDING_AGENT'
-      :number===2||(number>10&&number%5===0)?'TAXPAYER_CORPORATE'
-      :'TAXPAYER_INDIVIDUAL';
-    return {id:'user'+number,role_code:role};
-  })}):route.fulfill({status:503,json:{message:'Preview unavailable'}}));
+  await page.route('**/rest/v1/sim_payment_users?*', route => available
+    ? route.fulfill({ json: isolatedOfficePreviewRows })
+    : route.fulfill({ status: 503, json: { message: 'Preview unavailable' } }));
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/payments/taxpayer-360');
   await expect(page.getByText('Could not load the taxpayer directory.')).toBeVisible();

@@ -1,11 +1,11 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { getTaxPayCmsClient, getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, getOfficeCmsAuthClient, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
-import { Eye, ImagePlus, Pencil, Plus, Save, Trash2, UploadCloud } from 'lucide-react';
+import { Eye, ImagePlus, Pencil, Plus, RefreshCcw, Save, Trash2, UploadCloud } from 'lucide-react';
+import '../../../styles/content-management.css';
 import { AppModal } from '../../components/modals/AppModal';
 import { BannerFullPreview } from './BannerFullPreview';
 import { analyzeCroppedBanner, EMPTY_PALETTE, FALLBACK_PALETTE, PALETTE_KEYS, validateBannerPalette, type BannerPalette } from './bannerPalette';
-import '../../../styles/content-management.css';
 import { SiteLogoPanel } from './SiteLogoPanel';
 import { PublicIssueReportsPanel, usePublicReportCopy } from './PublicIssueReportsPanel';
 import { ImageCropDialog } from './ImageCropDialog';
@@ -47,6 +47,11 @@ const bannerCategories = [
   { value: 'ADVANCE_TAX', label: 'Advance Income Tax' },
   { value: 'SOURCE_TAX_DEPOSIT', label: 'Source Tax Deposit' },
   { value: 'TRAVEL_TAX', label: 'Travel Tax' },
+];
+const fieldGroups: { title: string; keys: TextKey[] }[] = [
+  { title: 'Desktop content', keys: ['heading_en', 'heading_bn', 'description_en', 'description_bn'] },
+  { title: 'Mobile content', keys: ['mobile_heading_en', 'mobile_heading_bn', 'mobile_description_en', 'mobile_description_bn'] },
+  { title: 'Button label', keys: ['action_en', 'action_bn'] },
 ];
 
 function imageUrl(path: string | null) {
@@ -92,6 +97,9 @@ export function ContentManagementPage() {
   const desktopPreview = useImagePreview(desktopFile);
   const mobilePreview = useImagePreview(mobileFile);
   const [busy, setBusy] = useState(false);
+  const [initialLoading, setInitialLoading] = useState(Boolean(cms));
+  const [loadError, setLoadError] = useState('');
+  const [validationAttempted, setValidationAttempted] = useState(false);
   const mutationInFlight = useRef(false);
   const [versionConflict, setVersionConflict] = useState<{ bannerId: string; latestVersion: number | null } | null>(null);
   const [message, setMessage] = useState('');
@@ -127,21 +135,29 @@ export function ContentManagementPage() {
   }, [refreshSession]);
 
   const refresh = async (options: { preserveEditorSelection?: boolean } = {}): Promise<Banner[]> => {
-    if (!cms) { setBanners([]); setSelectedId(null); return []; }
-    let next: Banner[];
-    if (authState === 'authorized') {
-      const result = await callOfficeCmsBridge<{banners:Banner[]}>('list-banners');
-      next = result.banners;
-    } else {
-      const { data, error } = await cms.from('taxpay_site_banners').select('*').order('sort_order').order('id');
-      if (error) throw error;
-      next = (data || []) as Banner[];
+    if (!cms) { setBanners([]); setSelectedId(null); setInitialLoading(false); return []; }
+    setLoadError('');
+    try {
+      let next: Banner[];
+      if (authState === 'authorized') {
+        const result = await callOfficeCmsBridge<{banners:Banner[]}>('list-banners');
+        next = result.banners;
+      } else {
+        const { data, error } = await cms.from('taxpay_site_banners').select('*').order('sort_order').order('id');
+        if (error) throw error;
+        next = (data || []) as Banner[];
+      }
+      setBanners(next);
+      if (!options.preserveEditorSelection) {
+        setSelectedId(id => id && (next.some(row => row.id === id) || newDraft?.id === id) ? id : next[0]?.id || null);
+      }
+      return next;
+    } catch (error) {
+      setLoadError(errorMessage(error));
+      throw error;
+    } finally {
+      setInitialLoading(false);
     }
-    setBanners(next);
-    if (!options.preserveEditorSelection) {
-      setSelectedId(id => id && (next.some(row => row.id === id) || newDraft?.id === id) ? id : next[0]?.id || null);
-    }
-    return next;
   };
 
   async function noteVersionConflict(bannerId: string) {
@@ -175,6 +191,7 @@ export function ContentManagementPage() {
       setMobileFile(null);
       setCropTask(null);
       setEditing(false);
+      setValidationAttempted(false);
       setVersionConflict(null);
       setPreviewOpen(false);
       setMessage('');
@@ -247,6 +264,7 @@ export function ContentManagementPage() {
     };
     setNewDraft(blank);
     setSelectedId(id);
+    setValidationAttempted(false);
     setVersionConflict(null);
     setMessage('');
   }
@@ -258,9 +276,10 @@ export function ContentManagementPage() {
   async function publish() {
     if (!draft || busy || analyzingPalette || mutationInFlight.current || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
-    if (paletteError) { setMessage('Not published: ' + paletteError); return; }
+    if (paletteError) { setValidationAttempted(true); setMessage('Not published: ' + paletteError); return; }
     if (fields.some(field => !draft[field.key].trim() ||
         (field.max && Array.from(draft[field.key]).length > field.max))) {
+      setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
       return;
     }
@@ -288,6 +307,7 @@ export function ContentManagementPage() {
 
   function cancelEdit() {
     setVersionConflict(null);
+    setValidationAttempted(false);
     if (newDraft && newDraft.id === selectedId) {
       setNewDraft(null);
       setSelectedId(banners[0]?.id || null);
@@ -307,8 +327,9 @@ export function ContentManagementPage() {
   async function save(publisherUid: string) {
     if (!cms || !draft || !publisherUid || !mutationInFlight.current || analyzingPalette || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
-    if (paletteError) { setMessage('Save not completed: ' + paletteError); return; }
+    if (paletteError) { setValidationAttempted(true); setMessage('Save not completed: ' + paletteError); return; }
     if (fields.some(field => !draft[field.key].trim() || (field.max && Array.from(draft[field.key]).length > field.max))) {
+      setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
       return;
     }
@@ -369,7 +390,7 @@ export function ContentManagementPage() {
         for(const path of new Set([saved.desktop_image_path,saved.mobile_image_path].filter((p):p is string=>!!p)))
           await verifyPublicImage(publicCms,'taxpay-banners',path);
       }
-      setNewDraft(null); setEditing(false); setDesktopFile(null); setMobileFile(null); setPreviewOpen(false);
+      setNewDraft(null); setEditing(false); setValidationAttempted(false); setDesktopFile(null); setMobileFile(null); setPreviewOpen(false);
       const uploadedImageCount = [saved.desktop_image_path, saved.mobile_image_path]
         .filter((path): path is string => !!path).length;
       const colorsVerified = !!saved.background_color && !!saved.heading_color && !!saved.body_color && !!saved.outline_color;
@@ -448,42 +469,104 @@ export function ContentManagementPage() {
     } finally { setAnalyzingPalette(false); }
   }
   const isNewBanner = !!draft && newDraft?.id === draft.id;
-  const hasImagePalette = !!draft && PALETTE_KEYS.every(key => !!draft[key]);
+  const savedBanner = draft ? banners.find(row => row.id === draft.id) || null : null;
+  const savedBannerIndex = savedBanner ? banners.findIndex(row => row.id === savedBanner.id) : -1;
+  const isDirty = Boolean(editing && draft && (
+    isNewBanner || desktopFile || mobileFile ||
+    (savedBanner && (
+      desiredPosition !== Math.max(1, savedBannerIndex + 1) ||
+      draft.service_code !== savedBanner.service_code ||
+      draft.published !== savedBanner.published ||
+      (draft.desktop_image_path || null) !== (savedBanner.desktop_image_path || null) ||
+      (draft.mobile_image_path || null) !== (savedBanner.mobile_image_path || null) ||
+      PALETTE_KEYS.some(key => (draft[key] || null) !== (savedBanner[key] || null)) ||
+      fields.some(field => draft[field.key] !== savedBanner[field.key])
+    ))
+  ));
+
+  useEffect(() => {
+    if (!isDirty) return;
+    const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      event.preventDefault();
+      event.returnValue = '';
+    };
+    window.addEventListener('beforeunload', onBeforeUnload);
+    return () => window.removeEventListener('beforeunload', onBeforeUnload);
+  }, [isDirty]);
+
+  const hasImagePalette = !!draft && PALETTE_KEYS.every(key => typeof draft[key] === 'string');
   const previewImage = draft ? (previewDevice === 'desktop'
     ? (desktopPreview || imageUrl(draft.desktop_image_path) || originalImageUrl(defaultBannerImageId(draft.service_code)))
     : (mobilePreview || imageUrl(draft.mobile_image_path) || desktopPreview ||
       imageUrl(draft.desktop_image_path) || originalImageUrl(defaultBannerImageId(draft.service_code)))) : null;
   const publishedCount = banners.filter(row => row.published).length;
+  const messageTone = !message ? ''
+    : /Saved to SQL; public TaxPay|Saved to SQL; banner remains unpublished|deletion verified in Office SQL/i.test(message) ? ' cms-message--success'
+    : /incomplete|changed in TaxPay|no verified TaxPay publishing access|Refresh not completed|Color analysis was unavailable/i.test(message) ? ' cms-message--warning'
+    : /Cropped image analyzed|Existing artwork re-analyzed/i.test(message) ? ''
+    : ' cms-message--error';
+
+  const canReviewReports = authState === 'authorized' && !!authUid;
+  const tabs = [
+    { id: 'banners', label: 'Banner' },
+    { id: 'logo', label: 'Site Logo' },
+    ...(canReviewReports ? [{ id: 'reports' as const, label: publicReportCopy.title }] : []),
+  ] as const;
+
+  function handleTabKeyDown(currentTab: typeof tab, event: React.KeyboardEvent<HTMLButtonElement>) {
+    if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
+    event.preventDefault();
+    const index = tabs.findIndex(item => item.id === currentTab);
+    const offset = event.key === 'ArrowRight' ? 1 : -1;
+    const nextTab = tabs[(index + offset + tabs.length) % tabs.length].id;
+    setTab(nextTab);
+    document.getElementById(`cms-tab-${nextTab}`)?.focus();
+  }
 
   return <main className="cms-page">
     <header className="cms-page__heading">
       <div><h1>Content Management</h1><p>Manage TaxPay banner images, order and bilingual content.</p></div>
       <div className="cms-editor__header-actions">
-        <button type="button" onClick={() => {
+        <button type="button" className="cms-refresh-button" onClick={() => {
           void refreshEditor();
-        }} disabled={busy}>Refresh</button>
+        }} disabled={busy}><RefreshCcw size={15} aria-hidden="true" /> Refresh</button>
       </div>
     </header>
-    {authState === 'checking' && !banners.length && <p role="status">Loading TaxPay content…</p>}
+    {(authState === 'checking' || initialLoading) && !banners.length && !loadError && <p role="status">Loading TaxPay content…</p>}
     {authState !== 'authorized' && authState !== 'checking' && <p className="cms-editor__note" role="status">You can edit and preview content here. Changes are published only when this Office session has existing publishing access.</p>}
     <div className="tab-bar" role="tablist" aria-label="Content type">
-      <button type="button" role="tab" aria-selected={tab === 'banners'} className={`tab-bar__tab${tab === 'banners' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('banners')}>Banner</button>
-      <button type="button" role="tab" aria-selected={tab === 'logo'} className={`tab-bar__tab${tab === 'logo' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('logo')}>Site Logo</button>
-      {authState === 'authorized' && authUid && <button type="button" role="tab" aria-selected={tab === 'reports'} className={`tab-bar__tab${tab === 'reports' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('reports')}>{publicReportCopy.title}</button>}
+      {tabs.map(({ id, label }) => <button key={id} id={`cms-tab-${id}`} type="button" role="tab" aria-selected={tab === id}
+        aria-controls={`cms-panel-${id}`} className={`tab-bar__tab${tab === id ? ' tab-bar__tab--active' : ''}`}
+        onClick={() => setTab(id)} onKeyDown={event => handleTabKeyDown(id, event)}>{label}</button>)}
     </div>
-    {tab === 'logo' ? <SiteLogoPanel cms={cms} canPublish={authState === 'authorized'} /> : tab === 'reports' ? (authState === 'authorized' && authUid ? <PublicIssueReportsPanel key={authUid} /> : <p role="alert">{publicReportCopy.denied}</p>) : <div className="cms-layout">
+    {tab === 'logo' ? <div id="cms-panel-logo" role="tabpanel" aria-labelledby="cms-tab-logo"><SiteLogoPanel cms={cms} canPublish={authState === 'authorized'} /></div>
+      : tab === 'reports' ? (canReviewReports
+        ? <div id="cms-panel-reports" role="tabpanel" aria-labelledby="cms-tab-reports"><PublicIssueReportsPanel key={authUid} /></div>
+        : <p role="alert">{publicReportCopy.denied}</p>)
+      : <div id="cms-panel-banners" role="tabpanel" aria-labelledby="cms-tab-banners" className="cms-layout">
         <section className="cms-panel cms-list" aria-label="Banner list">
-          <div className="cms-panel__heading cms-list__heading"><h2>Banners <span className="cms-count">{banners.length}</span></h2><button type="button" className="cms-add-button" disabled={busy} onClick={() => { if (!editing || window.confirm('Discard unsaved banner changes?')) addBanner(); }}><Plus size={16}/> Add banner</button></div>
-          {banners.map((row, index) => <button key={row.id} type="button" className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => { if (editing && row.id !== selectedId && !window.confirm('Discard unsaved banner changes?')) return; setNewDraft(null); setSelectedId(row.id); setEditing(false); setVersionConflict(null); }}>
-            <span><strong>{row.heading_en}</strong><small>{row.service_code ? 'Service Banner' : 'Main Banner'} · Serial {index + 1}</small></span>
+          <div className="cms-panel__heading cms-list__heading"><h2>Banners <span className="cms-count">{banners.length}</span></h2><button type="button" className="cms-add-button" disabled={busy || !cms} onClick={() => { if (!editing || window.confirm('Discard unsaved banner changes?')) addBanner(); }}><Plus size={16} aria-hidden="true"/> Add banner</button></div>
+          {!cms ? <div className="cms-empty-state"><p>Content service configuration is unavailable.</p></div>
+            : initialLoading && !banners.length && !loadError ? <p className="cms-editor__note" role="status">Loading banners…</p>
+            : !banners.length && !isNewBanner && loadError ? <div className="cms-empty-state"><p>Could not load TaxPay banners.</p><button type="button" className="cms-refresh-button" disabled={busy} onClick={() => { setInitialLoading(true); void refreshEditor(); }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button></div>
+            : !banners.length && !isNewBanner ? <div className="cms-empty-state"><p>No banners available yet.</p><button type="button" className="cms-add-button" disabled={busy} onClick={addBanner}><Plus size={15} aria-hidden="true"/> Add banner</button></div>
+            : null}
+          {banners.map((row, index) => <button key={row.id} type="button" className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => { if (editing && row.id !== selectedId && !window.confirm('Discard unsaved banner changes?')) return; setNewDraft(null); setSelectedId(row.id); setEditing(false); setValidationAttempted(false); setVersionConflict(null); }}>
+            <span className="cms-banner-item__text"><strong>{row.heading_en || '(Untitled banner)'}</strong><small>{row.service_code ? 'Service Banner' : 'Main Banner'} · Serial {index + 1}</small></span>
             <span className={`cms-status${row.published ? ' is-published' : ''}`}>{row.published ? 'Published' : 'Unpublished'}</span>
           </button>)}
-          {isNewBanner && <div className="cms-banner-item is-selected"><span><strong>New banner</strong><small>Unsaved · Serial {desiredPosition}</small></span><span className="cms-status">Draft</span></div>}
+          {isNewBanner && <div className="cms-banner-item is-selected"><span className="cms-banner-item__text"><strong>New banner</strong><small>Unsaved · Serial {desiredPosition}</small></span><span className="cms-status">Draft</span></div>}
         </section>
-        {draft && <section className="cms-panel cms-editor" aria-label="Banner details">
-          <div className="cms-panel__heading"><div><h2>{isNewBanner ? 'New Banner' : draft.service_code ? 'Service Banner' : 'Main Banner'}</h2><p>{draft.heading_en || 'Set banner images and bilingual content'}</p></div><div className="cms-editor__header-actions">{!isNewBanner && <span className="cms-status">v{draft.version}</span>}<button type="button" className="cms-edit-button" onClick={() => setPreviewOpen(true)}><Eye size={16}/> Full banner preview</button>{!editing && <button type="button" className="cms-edit-button" disabled={busy} onClick={() => { setEditing(true); setMessage(''); }}><Pencil size={16}/> Edit banner</button>}</div></div>
-          <div className="cms-order-field"><div><label htmlFor="cms-banner-category">Banner category</label><small>Choose a main banner or a linked tax service</small></div>{editing && draft.id !== 'intro' ? <select id="cms-banner-category" disabled={busy} value={draft.service_code || ''} onChange={event => setDraft(current => current ? { ...current, service_code: event.target.value || null } : null)}>{bannerCategories.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <strong>{draft.id === 'intro' ? 'Main banner (fixed)' : (bannerCategories.find(option => option.value === (draft.service_code || ''))?.label || 'Main banner')}</strong>}</div>
-          <div className="cms-order-field"><div><label htmlFor="cms-banner-order">Banner serial</label><small>Published order in TaxPay</small></div>{editing ? <select id="cms-banner-order" disabled={busy} value={desiredPosition} onChange={event => setDesiredPosition(Number(event.target.value))}>{Array.from({ length: banners.length + (isNewBanner ? 1 : 0) }, (_, index) => <option value={index + 1} key={index + 1}>#{index + 1}</option>)}</select> : <strong>#{desiredPosition}</strong>}</div>
+        {!draft ? <section className="cms-panel cms-editor" aria-label="Banner details">
+            <div className="cms-empty-state">
+              <p>{!cms ? 'Content service configuration is unavailable.' : loadError ? 'Unable to load banner details right now.' : initialLoading ? 'Loading banner details…' : 'Select a banner or add a new banner to begin.'}</p>
+              {cms && loadError && <button type="button" className="cms-refresh-button" disabled={busy} onClick={() => { setInitialLoading(true); void refreshEditor(); }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button>}
+            </div>
+          </section>
+          : <section className="cms-panel cms-editor" aria-label="Banner details">
+          <div className="cms-panel__heading"><div><h2>{isNewBanner ? 'New Banner' : draft.service_code ? 'Service Banner' : 'Main Banner'}</h2><p>{draft.heading_en || 'Set banner images and bilingual content'}</p></div><div className="cms-editor__header-actions">{isDirty && <span className="cms-editor__dirty" role="status">Unsaved changes</span>}{!isNewBanner && <span className="cms-status">v{draft.version}</span>}<button type="button" className="cms-edit-button" onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden="true"/> Full banner preview</button>{!editing && <button type="button" className="cms-edit-button" disabled={busy} onClick={() => { setEditing(true); setValidationAttempted(false); setMessage(''); }}><Pencil size={16} aria-hidden="true"/> Edit banner</button>}</div></div>
+          <div className="cms-order-field"><div>{editing && draft.id !== 'intro' ? <label htmlFor="cms-banner-category">Banner category</label> : <span className="cms-order-field__label">Banner category</span>}<small>Choose a main banner or a linked tax service</small></div>{editing && draft.id !== 'intro' ? <select id="cms-banner-category" disabled={busy} value={draft.service_code || ''} onChange={event => setDraft(current => current ? { ...current, service_code: event.target.value || null } : null)}>{bannerCategories.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select> : <strong>{draft.id === 'intro' ? 'Main banner (fixed)' : (bannerCategories.find(option => option.value === (draft.service_code || ''))?.label || draft.service_code || 'Main banner')}</strong>}</div>
+          <div className="cms-order-field"><div>{editing ? <label htmlFor="cms-banner-order">Banner serial</label> : <span className="cms-order-field__label">Banner serial</span>}<small>Published order in TaxPay</small></div>{editing ? <select id="cms-banner-order" disabled={busy} value={desiredPosition} onChange={event => setDesiredPosition(Number(event.target.value))}>{Array.from({ length: banners.length + (isNewBanner ? 1 : 0) }, (_, index) => <option value={index + 1} key={index + 1}>#{index + 1}</option>)}</select> : <strong>#{desiredPosition}</strong>}</div>
           <div className="cms-image-grid">
             {(['desktop','mobile'] as const).map(device => {
               const path = device === 'desktop' ? draft.desktop_image_path : draft.mobile_image_path;
@@ -496,18 +579,20 @@ export function ContentManagementPage() {
                 <h3>{device === 'desktop' ? 'Desktop image' : 'Mobile image'}</h3>
                 {preview ? <img src={preview} alt={`${device} banner preview`} /> : <div className="cms-no-image"><ImagePlus size={26}/><p>No image selected</p></div>}
                 {editing && file && <p>Cropped image ready: {file.name}</p>}
-                {editing && <label className="cms-upload-label"><UploadCloud size={16}/> Upload / replace
-                  <input type="file" accept={IMAGE_FILE_ACCEPT} disabled={busy} onChange={event => {
-                    const picked = event.target.files?.[0];
-                    event.target.value = '';
-                    if (picked) { setMessage(''); setCropTask({ device, file: picked }); }
-                  }} />
-                </label>}
-                {editing && (path || file) && <button type="button" className="cms-text-button" disabled={busy} onClick={() => {
-                  setDraft(current => current ? { ...current, [device === 'desktop' ? 'desktop_image_path' : 'mobile_image_path']: null, ...EMPTY_PALETTE } : null);
-                  if (device === 'desktop') setDesktopFile(null);
-                  else setMobileFile(null);
-                }}>Remove image</button>}
+                {editing && <div className="cms-upload-actions">
+                  <label className="cms-upload-label"><UploadCloud size={16} aria-hidden="true"/> Upload / replace
+                    <input type="file" accept={IMAGE_FILE_ACCEPT} disabled={busy} onChange={event => {
+                      const picked = event.target.files?.[0];
+                      event.target.value = '';
+                      if (picked) { setMessage(''); setCropTask({ device, file: picked }); }
+                    }} />
+                  </label>
+                  {(path || file) && <button type="button" className="cms-text-button" disabled={busy} onClick={() => {
+                    setDraft(current => current ? { ...current, [device === 'desktop' ? 'desktop_image_path' : 'mobile_image_path']: null, ...EMPTY_PALETTE } : null);
+                    if (device === 'desktop') setDesktopFile(null);
+                    else setMobileFile(null);
+                  }}>Remove image</button>}
+                </div>}
                 {editing && <p>PNG or JPEG · Desktop 2172 × 724 · Mobile 768 × 520 · Max 5 MB</p>}
               </div>;
             })}
@@ -516,11 +601,11 @@ export function ContentManagementPage() {
           <div className="cms-palette-heading">
             <h3>Image-matched banner colors</h3>
             <div className="cms-palette-heading__actions">
-              {editing && draft.desktop_image_path && <button type="button" className="cms-text-button"
+              {editing && (draft.desktop_image_path || draft.mobile_image_path) && <button type="button" className="cms-text-button"
                 disabled={busy || analyzingPalette} onClick={() => { void reAnalyzePublishedImage(); }}>
                 Match colors to current image
               </button>}
-              {editing && hasImagePalette && <button type="button" className="cms-text-button" disabled={busy || analyzingPalette} onClick={() => setDraft(current => current ? { ...current, ...FALLBACK_PALETTE } : null)}>Use safe blue colors</button>}
+              {editing && <button type="button" className="cms-text-button" disabled={busy || analyzingPalette} onClick={() => setDraft(current => current ? { ...current, ...FALLBACK_PALETTE } : null)}>Use safe blue colors</button>}
             </div>
           </div>
           <p className="cms-editor__note">{analyzingPalette
@@ -531,34 +616,58 @@ export function ContentManagementPage() {
           {hasImagePalette && <div className="cms-palette-samples">
             {PALETTE_KEYS.map(key => {
               const label = ({background_color:'Light background',heading_color:'Dark heading',body_color:'Dark body',outline_color:'Outlined button'} as const)[key];
+              const rawHex = draft[key] || '';
+              const colorInputValue = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex : '#FFFFFF';
               return <div className="cms-palette-sample" key={key}>
                 {editing ? <input type="color" className="cms-palette-sample__color" aria-label={label+' color'}
-                  value={draft[key] || '#FFFFFF'} disabled={busy || analyzingPalette}
+                  value={colorInputValue} disabled={busy || analyzingPalette}
                   onChange={event => setDraft(current => current ? {...current,[key]:event.target.value.toUpperCase()}:null)} /> :
-                  <span className="cms-palette-sample__color" style={{backgroundColor:draft[key] || '#FFFFFF'}}/>}
-                <span className="cms-palette-sample__details"><label>{label}</label><code>{draft[key]}</code></span>
+                  <span className="cms-palette-sample__color" style={{backgroundColor:colorInputValue}}/>}
+                <span className="cms-palette-sample__details">
+                  {editing ? <><label htmlFor={`cms-palette-${key}`}>{label}</label><input id={`cms-palette-${key}`} type="text" className="cms-palette-hex" aria-label={`${label} hex`} maxLength={7} disabled={busy || analyzingPalette} value={rawHex} placeholder="#FFFFFF" onChange={event => setDraft(current => current ? {...current, [key]: event.target.value.toUpperCase()} : null)} /></>
+                    : <><span className="cms-palette-sample__label">{label}</span><code>{rawHex}</code></>}
+                </span>
               </div>;
             })}
           </div>}
           {hasImagePalette && validateBannerPalette(draft) && <p className="cms-crop__error" role="alert">{validateBannerPalette(draft)}</p>}
-          <div className="cms-fields">{fields.map(field => <div className="cms-field" key={field.key}><label htmlFor={`cms-${field.key}`}>{field.label}</label>
-            {editing ? (field.key.includes('description') ? <textarea id={`cms-${field.key}`} rows={2} maxLength={field.max} disabled={busy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} /> :
-              <input id={`cms-${field.key}`} maxLength={field.max} disabled={busy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />) :
-              <p className="cms-readonly-value">{draft[field.key]}</p>}
-            {field.max && <small>{Array.from(draft[field.key]).length}/{field.max} characters · one line on mobile</small>}
+          <div className="cms-field-groups">{fieldGroups.map(group => <div className="cms-field-group" key={group.title}>
+            <h3 className="cms-field-group__title">{group.title}</h3>
+            <div className="cms-fields">{group.keys.map(key => {
+              const field = fields.find(item => item.key === key)!;
+              const lang = field.key.endsWith('_bn') ? 'bn' : 'en';
+              const charCount = Array.from(draft[field.key]).length;
+              const overMax = Boolean(field.max && charCount > field.max);
+              const missingRequired = validationAttempted && !draft[field.key].trim();
+              const fieldInvalid = overMax || missingRequired;
+              const errorId = `cms-${field.key}-error`;
+              const countId = `cms-${field.key}-count`;
+              const describedBy = editing
+                ? [field.max ? countId : null, fieldInvalid ? errorId : null].filter(Boolean).join(' ') || undefined
+                : undefined;
+              return <div className="cms-field" key={field.key}>
+                {editing ? <label htmlFor={`cms-${field.key}`}>{field.label}</label> : <span className="cms-field__label">{field.label}</span>}
+                {editing ? (field.key.includes('description')
+                  ? <textarea id={`cms-${field.key}`} rows={2} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />
+                  : <input id={`cms-${field.key}`} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />)
+                  : <p className="cms-readonly-value" lang={lang}>{draft[field.key] || '—'}</p>}
+                {field.max && <small id={countId} className={overMax ? 'cms-field__counter--error' : undefined}>{charCount}/{field.max} characters · one line on mobile</small>}
+                {editing && fieldInvalid && <small id={errorId} className="cms-field__error" role="alert">{overMax ? `Maximum ${field.max} characters allowed.` : 'This field is required.'}</small>}
+              </div>;
+            })}</div>
           </div>)}</div>
           {editing && authState !== 'authorized' && <p role="status" className="cms-editor__note">
              This is an unpublished preview. Publish to TaxPay uses your current Office
              session. Your edits and cropped images remain here if publishing fails.
            </p>}
           {editing && <div className="cms-actions">
-            <div className="cms-actions__secondary"><div className="cms-publish-control"><span>Publish</span><button type="button" role="switch" aria-label="Publish banner" aria-checked={draft.published} className={`cms-switch${draft.published ? ' is-on' : ''}`} disabled={busy || draft.id === 'intro' || (draft.published && !isNewBanner && publishedCount <= 1)} onClick={() => setDraft(current => current ? { ...current, published: !current.published } : null)}><span/></button><strong>{draft.published ? 'Published' : 'Unpublished'}</strong></div>
-              {!isNewBanner && draft.id !== 'intro' && <button type="button" className="cms-danger" disabled={busy || versionConflict?.bannerId === draft.id || banners.length <= 1 || (draft.published && publishedCount <= 1)} onClick={() => setDeleteRequested(true)}><Trash2 size={16}/> Remove banner</button>}</div>
-            <div className="cms-actions__main"><button type="button" className="cms-primary" disabled={busy || analyzingPalette || versionConflict?.bannerId === draft.id} onClick={publish}><Save size={16}/> {busy ? 'Publishing…' : versionConflict?.bannerId === draft.id ? 'Refresh before publishing' : 'Publish to TaxPay'}</button><button type="button" disabled={busy} onClick={cancelEdit}>Cancel</button></div>
+            <div className="cms-actions__secondary"><div className="cms-publish-control"><span>Publish</span><button type="button" role="switch" aria-label="Publish banner" aria-checked={draft.published} className={`cms-switch${draft.published ? ' is-on' : ''}`} disabled={busy || draft.id === 'intro' || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDraft(current => current ? { ...current, published: !current.published } : null)}><span/></button><strong>{draft.published ? 'Published' : 'Unpublished'}</strong>{draft.id === 'intro' ? <small>Main banner stays published.</small> : (Boolean(savedBanner?.published) && publishedCount <= 1) ? <small>At least one published banner is required.</small> : null}</div>
+              {!isNewBanner && draft.id !== 'intro' && <button type="button" className="cms-danger" disabled={busy || versionConflict?.bannerId === draft.id || banners.length <= 1 || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDeleteRequested(true)}><Trash2 size={16} aria-hidden="true"/> Remove banner</button>}</div>
+            <div className="cms-actions__main"><button type="button" className="cms-primary" disabled={busy || analyzingPalette || versionConflict?.bannerId === draft.id} onClick={publish}><Save size={16} aria-hidden="true"/> {busy ? 'Publishing…' : versionConflict?.bannerId === draft.id ? 'Refresh before publishing' : 'Publish to TaxPay'}</button><button type="button" disabled={busy} onClick={cancelEdit}>Cancel</button></div>
           </div>}
         </section>}
       </div>}
-    {message && <p className="cms-message" role="status">{message}</p>}
+    {message && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
     {draft && <AppModal open={previewOpen} title="Full banner preview — not yet published"
       onClose={() => setPreviewOpen(false)} size="xxxl"
       footer={<button type="button" className="cms-primary" onClick={() => setPreviewOpen(false)}>Return to editor</button>}>

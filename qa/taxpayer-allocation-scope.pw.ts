@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { installIsolatedOfficeOfficer } from './isolated-office-officer';
+import { installIsolatedOfficeOfficer, isolatedOfficePreviewRows } from './isolated-office-officer';
 import { OFFICE_CMS_PUBLISHER_EMAIL, OFFICE_CMS_PUBLISHER_UID } from '../src/app/services/officeCmsBridge';
 
 const payment = {
@@ -50,6 +50,7 @@ for (const width of [320, 1280]) for (const language of ['en', 'bn'] as const) {
 test('Taxpayer 360 register retains exactly 30 selectable accounts despite unrelated payment TINs', async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 900 });
   await installIsolatedOfficeOfficer(page);
+  await page.route('**/rest/v1/sim_payment_users?*', route => route.fulfill({ json: isolatedOfficePreviewRows }));
   const allocated = { ...payment, details: { taxpayerTin: '123456789012', assessmentYear: '2026-27',
     lines: [{ headId: 122, headNameEn: 'Advance tax', economicCode: '68A' }],
     allocations: [
