@@ -85,6 +85,20 @@ export function resolveTaxpayerPayerRole(
   return {payerKnown:false,isPayer:false};
 }
 
+/** Combined payer scope requires the recorded payer TIN or its verified Office binding. */
+export function canViewTaxpayerPaymentParent(
+  payment:StoryPayment,
+  scope:TaxpayerIdentityScope,
+  accountTinMap?:ReadonlyMap<string,string>,
+):boolean{
+  const recordedTin=cleanText(payment.details?.payerTin);
+  if(validTin(recordedTin)){
+    return recordedTin===scope.tin||recordedTin===scope.verifiedTin;
+  }
+  if(!scope.verifiedTin||!/^\d{12}$/.test(scope.verifiedTin))return false;
+  return resolveTaxpayerPayerRole(payment,{tin:scope.verifiedTin,accountId:scope.accountId},accountTinMap).isPayer;
+}
+
 /** Collect OverviewLines belonging strictly to one taxpayer without leaking
  * combined-payment totals or other recipients' allocations to non-payer recipients. */
 export function taxpayerScopedLines(
@@ -95,15 +109,14 @@ export function taxpayerScopedLines(
   const tins=buildTinSet(scope);
   if(!tins.size)return [];
   const allLines=overviewLines(payments);
-  const roleByPayment=new Map<string,PayerResolution>();
+  const parentScope=new Map<string,boolean>();
   for(const line of allLines){
-    if(!roleByPayment.has(line.parent.id)){
-      roleByPayment.set(line.parent.id,resolveTaxpayerPayerRole(line.parent,scope,accountTinMap));
+    if(!parentScope.has(line.parent.id)){
+      parentScope.set(line.parent.id,canViewTaxpayerPaymentParent(line.parent,scope,accountTinMap));
     }
   }
   return allLines.filter(line=>{
-    const role=roleByPayment.get(line.parent.id);
-    if(role?.isPayer)return true;
+    if(parentScope.get(line.parent.id))return true;
     return Boolean(line.tin&&tins.has(line.tin));
   });
 }

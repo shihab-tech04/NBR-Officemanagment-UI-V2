@@ -35,6 +35,7 @@ type Props = {
   exportKind?: string;
   initialFilters?: Record<string, string>;
   emptyMessage?: string;
+  tableNote?: string;
   onFiltersChange?: (applied: Record<string, string>) => void;
   onOpen: (record: TableRow) => void;
   search?: {value:string;onChange:(value:string)=>void};
@@ -43,7 +44,7 @@ type Props = {
 };
 
 /** Standard Office Management table + filter workflow, Payment-configured. */
-export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, exportKind, initialFilters, emptyMessage, onFiltersChange, onOpen, overview, search, position }: Props) {
+export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, exportKind, initialFilters, emptyMessage, tableNote, onFiltersChange, onOpen, overview, search, position }: Props) {
   const { t, i18n } = useTranslation('payment');
   const { t: tc } = useTranslation('common');
   const { isDesktop } = useUIState();
@@ -188,6 +189,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
       </div>
       {isDesktop && showFilters && effectiveFilters.length > 0 && <div className="table-card__filter-panel"><FilterPanel filters={effectiveFilters} values={draftFilters} onChange={change} onApply={apply} onReset={reset} applyDisabled={dateInvalid}/></div>}
       <AppliedFilterChips inCard values={applied} filters={filters} onClear={reset}/>
+      {tableNote && <p className="table-page__desc">{tableNote}</p>}
       <ResponsiveTable cols={columns} rows={paged} actions={actions} onActionClick={(_,row)=>onOpen(row)} onRowClick={onOpen}
         mobileCardMapping={mobileMapping} noCard aria-label={title} emptyMessage={emptyMessage}
         sortKey={sortedKey || undefined} sortDirection={sortDirection} onSortColumn={sortColumn}/>

@@ -985,6 +985,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           filters={taxpayerPaymentsProjection.filters}
           initialFilters={dashboardPaymentFilterSeed??undefined}
           mobileMapping={taxpayerPaymentsProjection.mobileMapping}
+          tableNote={taxpayerPaymentsProjection.rows.some(row=>
+            row.financial_receipt_status==='Payment record saved' && row.ledger_status==='Tax credit not verified')
+            ? t('taxpayerPaymentSimulationNote') : undefined}
           emptyMessage={t('noSampleRecords')}
           onFiltersChange={setTaxpayerPaymentFilters}
           onOpen={record=>view(resolveTaxpayer360TransactionRow(record),t('transactions'))}
