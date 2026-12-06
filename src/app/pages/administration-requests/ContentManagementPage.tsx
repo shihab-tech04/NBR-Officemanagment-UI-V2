@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createCmsRefreshGate, observeCmsForeground } from '../../services/cmsRefreshGate';
+import { createCmsRefreshGate } from '../../services/cmsRefreshGate';
 import { getTaxPayCmsClient, getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, getOfficeCmsAuthClient, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
 import { Eye, ImagePlus, Pencil, Plus, RefreshCcw, Save, Trash2, UploadCloud } from 'lucide-react';
@@ -228,18 +228,8 @@ export function ContentManagementPage() {
     // administrator credentials. Never blank the entire CMS for Office users.
     // RLS still restricts unpublished records and all writes to verified admins.
     if (authState === 'checking' || tab !== 'banners') return;
-    void readGate.read(() => loadBanners(), 'auto').catch(err => setMessage((err as Error).message));
+    void readGate.read(() => loadBanners(), 'initial').catch(err => setMessage((err as Error).message));
   }, [readScope, tab]);
-
-  useEffect(() => {
-    if (!cms || authState === 'checking' || tab !== 'banners') return;
-    const sync = () => {
-      // Preserve in-progress edits. Versioned SQL saves reject stale drafts.
-      if (editing || busy || mutationInFlight.current) return;
-      void readGate.read(() => loadBanners(), 'auto').catch(error => setMessage((error as Error).message));
-    };
-    return observeCmsForeground(sync);
-  }, [readScope, tab, editing, busy]);
 
   useEffect(() => {
     // A delayed SQL read, role refresh or reconnect can replace the rows

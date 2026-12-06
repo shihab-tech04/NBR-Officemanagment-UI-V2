@@ -26,7 +26,9 @@ jobs:
       - name: Analyze public live image pixels against published SQL palettes
         run: npx tsx scripts/audit-taxpay-published-banner-artwork.ts
         env:
-          TAXPAY_PUBLIC_KEY: sb_publishable_ZRyWCWCOWBmsg7b9qTseUg_CFlhl3Id
+          # Match the Taxpayer production workflow's primary project and public key.
+          TAXPAY_PUBLIC_URL: https://gmuhitmaynfhipcvbvkh.supabase.co
+          TAXPAY_PUBLIC_KEY: sb_publishable_svqqJLfKtBQNuUqCqOZSqQ_r3TDoYCk
       - name: Preserve exact public image/palette evidence
         if: always()
         uses: actions/upload-artifact@v4

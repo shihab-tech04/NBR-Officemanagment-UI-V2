@@ -13,11 +13,10 @@ import {MobileFilterOverlay} from '../../components/filters/MobileFilterOverlay'
 import {AppliedFilterChips} from '../../components/filters/AppliedFilterChips';
 import {useUIState} from '../../hooks/useUI';
 import {emptyOverviewFilters,filterOverviewLines,groupOverview,maskOverviewTin,NOT_RECORDED,overviewLines,overviewAuthorizedCorrections,overviewHeadLabel,overviewMethod,overviewParents,overviewProfile,overviewTrend,recordedService,safeOverviewName,serviceLabel,sumOverview,sumOverviewAmount,overviewAmountScope,type OverviewFilters,type OverviewGroup,type OverviewPeriod} from './officePaymentReferenceModel';
+import {OfficeAssessmentYearCard,OfficePaymentHeadCard,OfficeProgressBreakdownCard,OfficeServiceDonutCard,formatChartAxisAmount,formatChartPercent} from './OfficeAnalyticsSharedCards';
 import type {ColDef,FilterDef,TableRow} from '../modulePageUtils';
 
 type Props={payments:readonly StoryPayment[];filters:OverviewFilters;onChangeFilters:(filters:OverviewFilters)=>void;period:OverviewPeriod;onChangePeriod:(period:OverviewPeriod)=>void;language:'en'|'bn';loading:boolean;error:string;showSummary:boolean;formatCount:(n:number)=>string;formatDate:(v:string)=>string;onOpenPayment:(row:TableRow)=>void;onViewTransactions:()=>void;onViewCorrections:()=>void;onRetry:()=>void};
-const palette=['var(--chart-1)','var(--chart-2)','var(--chart-3)','var(--chart-4)','var(--chart-5)'];
-const serviceColors:Record<string,string>={OTHER_TAX_PAYMENT:palette[0],TAX_WITH_RETURN:palette[1],TRAVEL_TAX:palette[2],GIFT_TAX:palette[3]};
 const periods:OverviewPeriod[]=['daily','weekly','monthly','yearly'];
 const uniq=(values:string[])=>[...new Set(values.filter(Boolean))].sort();
 const recorded=(v:unknown)=>typeof v==='string'?v.trim():'';
@@ -51,8 +50,8 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   const allocationTotal=sumOverview(scoped);
   const counts=(value:number)=>available?formatCount(value):'—';
   const amount=(value:number|null)=>available&&value!==null?officeMoney(value,language):'—';
-  const axisAmount=(minor:number)=>{const n=minor/100;const unit=n>=10000000?10000000:n>=1000?1000:1;const number=new Intl.NumberFormat(bn?'bn-BD':'en-BD',{maximumFractionDigits:1}).format(n/unit);return '৳'+number+(unit===10000000?t('Cr',' কোটি'):unit===1000?t('K',' হাজার'):'');};
-  const percent=(value:number,base:number)=>new Intl.NumberFormat(bn?'bn-BD':'en-BD',{maximumFractionDigits:1}).format(base?value/base*100:0)+'%';
+  const axisAmount=(minor:number)=>formatChartAxisAmount(minor,language);
+  const percent=(value:number,base:number)=>formatChartPercent(value,base,language);
   const unknown=t('Not recorded','নথিভুক্ত নয়');
   const groupNames:Record<string,string>={'Own tax':t('Own tax','নিজের কর'),'Facilitated tax':t('Facilitated tax','অন্যের কর'),'Mixed':t('Mixed','মিশ্র'),'Signed-in':t('Signed-in','লগইন করা'),'Walk-in':t('Walk-in','লগইন ছাড়া'),'Single payment':t('Single payment','একক পেমেন্ট'),'Combined payment':t('Combined payment','সমন্বিত পেমেন্ট')};
   const named=(key:string)=>key===NOT_RECORDED?unknown:groupNames[key]??key;
@@ -64,17 +63,12 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   const headLabels=useMemo(()=>new Map(lines.map(l=>[l.headKey,l.head===NOT_RECORDED?unknown:overviewHeadLabel(l,language)])),[lines,language,unknown]);
   const headLabel=(key:string)=>headLabels.get(key)??unknown;
   const yearGroups=groupOverview(scoped,l=>l.year);
-  const years=yearGroups.filter(g=>g.key!==NOT_RECORDED).sort((a,b)=>a.key.localeCompare(b.key));
   const methods=groupOverview(scoped,l=>overviewMethod(l.parent),amountScope);
   const profiles=overviewProfile(lines,scoped);
   const trend=overviewTrend(scoped,period,amountScope);
   const plot=trend.filter(g=>g.key!==NOT_RECORDED).slice(-12);
   const max=Math.max(1,...plot.map(g=>g.amountMinor??0));
-  const yearMax=Math.max(1,...years.map(g=>g.amountMinor??0));
   const financialAvailable=total!==null;
-  const points=years.map((g,i)=>({x:years.length===1?180:12+i*336/(years.length-1),y:140-(g.amountMinor??0)/yearMax*130,g}));
-  let offset=0;
-  const segments=serviceGroups.map(g=>{const share=financialAvailable&&total&&g.amountMinor!==null?g.amountMinor/total*100:0;const r={...g,share,offset,color:serviceColors[g.key]??palette[4]};offset+=share;return r;});
   const compactMoney=(minor:number|null)=>{
     if(!available||minor===null)return '—';
     const taka=minor/100;
@@ -163,12 +157,59 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
           <section className="card office-ref-card office-ref-trend"><div className="office-ref-heading"><div><h2 className="dash-section__title-text">{t('Payment Trend','পেমেন্ট প্রবণতা')}</h2></div><div className="office-ref-periods" role="group" aria-label={t('Trend interval','প্রবণতার সময়কাল')}>{periods.map((p,i)=><button type="button" key={p} aria-pressed={period===p} onClick={()=>setPeriod(p)}>{[t('Daily','দৈনিক'),t('Weekly','সাপ্তাহিক'),t('Monthly','মাসিক'),t('Yearly','বার্ষিক')][i]}</button>)}</div></div>
           {!available?<p>{unavailable}</p>:!scoped.length?<p>{empty}</p>:!financialAvailable||trend.some(g=>g.key===NOT_RECORDED)?<p>{t('Recorded amounts or dates cannot be verified for this selection.','এই নির্বাচনের নথিভুক্ত পরিমাণ বা তারিখ যাচাই করা যাচ্ছে না।')}</p>:<div className="office-ref-chart-scroll"><div className="office-ref-bar-chart"><div className="office-ref-axis">{[1,.75,.5,.25,0].map(v=><span key={v}>{axisAmount(Math.round(max*v))}</span>)}</div><div className="office-ref-bars" style={{gridTemplateColumns:'repeat('+Math.max(1,plot.length)+',minmax(38px,1fr))'}}>{plot.map(g=><div className="office-ref-bar-column" key={g.key}><div className="office-ref-bar-track"><div tabIndex={0} role="img" aria-label={lineLabel(g)} title={lineLabel(g)} style={{height:(g.amountMinor??0)/max*100+'%'}}/></div><span>{g.key}</span></div>)}</div></div></div>}
           </section>
-          {section(t('Payment by Tax Service','কর সেবা অনুযায়ী পেমেন্ট'),<>{financialAvailable&&total!==null&&total>0?<div className="office-ref-donut"><svg viewBox="0 0 140 140" role="img" aria-label={t('Payment amount by tax service','কর সেবা অনুযায়ী পরিমাণ')}><circle cx="70" cy="70" r="53" fill="none" stroke="var(--color-border)" strokeWidth="18"/>{segments.map(s=><circle key={s.key} cx="70" cy="70" r="53" fill="none" stroke={s.color} strokeWidth="18" pathLength="100" strokeDasharray={s.share+' '+(100-s.share)} strokeDashoffset={-s.offset} transform="rotate(-90 70 70)"><title>{service(s.key)+' '+amount(s.amountMinor)+' '+percent(s.amountMinor??0,total)}</title></circle>)}</svg><div><strong title={amount(total)}>{axisAmount(total)}</strong><small>{t('Recorded','নথিভুক্ত')}</small></div></div>:<p>{financialAvailable&&total===0?t('No payable amount.','পরিশোধযোগ্য পরিমাণ নেই।'):t('Amount distribution unavailable.','পরিমাণের বিভাজন অনুপলব্ধ।')}</p>}<div className="office-ref-financial-list">{segments.map(s=><button type="button" key={s.key} onClick={()=>{const f={...filters,service:s.key,head:''};setFilters(f);setDraft(f);}}><span><i style={{background:s.color}}/>{service(s.key)}</span><strong>{amount(s.amountMinor)}</strong><em>{financialAvailable&&total?percent(s.amountMinor??0,total):'—'}</em></button>)}</div></>)}
+          <OfficeServiceDonutCard
+            title={t('Payment by Tax Service','কর সেবা অনুযায়ী পেমেন্ট')}
+            available={available}
+            hasData={scoped.length>0}
+            unavailableText={unavailable}
+            emptyText={empty}
+            serviceGroups={serviceGroups}
+            totalMinor={total}
+            financialAvailable={financialAvailable}
+            language={language}
+            formatServiceLabel={service}
+            formatMoney={amount}
+            onSelectService={key=>{const f={...filters,service:key,head:''};setFilters(f);setDraft(f);}}
+          />
         </div>
         <div className="office-ref-three">
-          {section(t('Payment Head','পেমেন্ট হেড'),<>{allocationTotal!==null&&allocationTotal>0&&<div className="office-ref-distribution">{heads.map((g,i)=><div key={g.key} title={headLabel(g.key)+' · '+amount(g.amountMinor)+' · '+formatCount(g.count)} style={{width:(g.amountMinor??0)/allocationTotal*100+'%',background:palette[i%palette.length]}}/>)}</div>}<div className="office-ref-financial-list">{heads.map(g=><button type="button" key={g.key} onClick={()=>{const f={...filters,head:g.key};setFilters(f);setDraft(f);}}><span className="office-ref-head-label" title={headLabel(g.key)}>{headLabel(g.key)}</span><strong>{formatCount(g.count)}</strong><em>{amount(g.amountMinor)}</em></button>)}</div></>)}
-          {section(t('Assessment Year','করবর্ষ'),<>{years.length>0&&!years.some(g=>g.amountMinor===null)?<div className="office-ref-year-chart"><div className="office-ref-axis">{[1,.5,0].map(v=><span key={v}>{axisAmount(Math.round(yearMax*v))}</span>)}</div><div><svg viewBox="0 0 360 150" role="img" aria-label={t('Recorded amount by assessment year','করবর্ষ অনুযায়ী নথিভুক্ত পরিমাণ')}><g stroke="var(--color-border)">{[10,75,140].map(y=><line key={y} x1="0" y1={y} x2="360" y2={y}/>)}</g><polyline points={points.map(p=>p.x+','+p.y).join(' ')} fill="none" stroke="var(--color-primary)" strokeWidth="2.5"/>{points.map(p=><circle key={p.g.key} cx={p.x} cy={p.y} r="5" fill="var(--color-surface)" stroke="var(--color-primary)" strokeWidth="2"><title>{lineLabel(p.g)}</title></circle>)}</svg><div className="office-ref-year-labels">{years.map(g=><button className="office-ref-link" type="button" key={g.key} title={lineLabel(g)} onClick={()=>selectYear(g.key)}>{g.key}</button>)}</div></div></div>:<p>{t('Assessment-year amounts unavailable.','করবর্ষভিত্তিক পরিমাণ অনুপলব্ধ।')}</p>}{yearGroups.some(g=>g.key===NOT_RECORDED)&&<p>{t('Assessment year not recorded for some payments.','কিছু পেমেন্টের করবর্ষ নথিভুক্ত নয়।')}</p>}</>)}
-          {section(t('Payment Method','পেমেন্ট পদ্ধতি'),<div className="office-ref-method-list">{methods.map(g=><div key={g.key}><div><span>{named(g.key)}</span><strong>{formatCount(g.count)}</strong><em>{percent(g.count,parents.length)}</em></div><div className="office-ref-method-track" role="progressbar" aria-valuemin={0} aria-valuemax={Math.max(1,parents.length)} aria-valuenow={g.count} aria-label={named(g.key)+' '+percent(g.count,parents.length)}><span style={{width:(parents.length?g.count/parents.length*100:0)+'%'}}/></div></div>)}</div>)}
+          <OfficePaymentHeadCard
+            title={t('Payment Head','পেমেন্ট হেড')}
+            available={available}
+            hasData={scoped.length>0}
+            unavailableText={unavailable}
+            emptyText={empty}
+            heads={heads}
+            allocationTotalMinor={allocationTotal}
+            formatHeadLabel={headLabel}
+            formatMoney={amount}
+            formatCount={formatCount}
+            onSelectHead={key=>{const f={...filters,head:key};setFilters(f);setDraft(f);}}
+          />
+          <OfficeAssessmentYearCard
+            title={t('Assessment Year','করবর্ষ')}
+            available={available}
+            hasData={scoped.length>0}
+            unavailableText={unavailable}
+            emptyText={empty}
+            yearGroups={yearGroups}
+            language={language}
+            formatMoney={amount}
+            formatCount={formatCount}
+            onSelectYear={selectYear}
+          />
+          <OfficeProgressBreakdownCard
+            title={t('Payment Method','পেমেন্ট পদ্ধতি')}
+            available={available}
+            hasData={scoped.length>0}
+            unavailableText={unavailable}
+            emptyText={empty}
+            items={methods}
+            totalCount={parents.length}
+            language={language}
+            formatItemLabel={named}
+            formatCount={formatCount}
+          />
         </div>
         {section(t('Payment Profile','পেমেন্ট প্রোফাইল'),<div className="office-ref-profile">{profiles.map((group,i)=><section key={i}><h3>{[t('Responsibility','পেমেন্টের দায়িত্ব'),t('Access','পেমেন্ট প্রবেশাধিকার'),t('Payment Type','পেমেন্টের ধরন')][i]}</h3>{group.map(g=>{const incomplete=group.some(v=>v.key===NOT_RECORDED&&v.count>0);const unknownZero=incomplete&&g.key!==NOT_RECORDED&&g.count===0;return <div key={g.key}><span>{named(g.key)}</span><strong>{unknownZero?'—':formatCount(g.count)}</strong><em>{unknownZero?'—':percent(g.count,parents.length)}</em></div>;})}</section>)}</div>)}
         <p className="office-ref-note">{t('Recorded payments only; not Treasury settlement or statutory tax credit.','শুধু নথিভুক্ত পেমেন্ট; ট্রেজারি নিষ্পত্তি বা আইনগত কর ক্রেডিট নয়।')}</p>

@@ -73,31 +73,29 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
     expect(src).not.toContain('amar-kor');
     expect(cms.from).toHaveBeenCalledWith('taxpay_site_logo');
   });
-  it('bounds logo foreground bursts and reuses public metadata across tab remounts', async () => {
+  it('makes zero automatic logo reads after initialization, including remount after 24 hours', async () => {
     const cms = logoCms();
     const channel = vi.spyOn(cms.client, 'channel');
     const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const start = Date.now();
-    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
     let view = render(<SiteLogoPanel cms={cms.client}/>);
     try {
       await screen.findByRole('button', { name: 'Edit logo' });
+      expect(cms.from).toHaveBeenCalledTimes(1);
+      clock.mockReturnValue(start + 24 * 60 * 60_000);
+      await act(async () => { for (let i=0;i<200;i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); document.dispatchEvent(new Event('visibilitychange')); } });
       expect(cms.from).toHaveBeenCalledTimes(1);
       view.unmount();
       view = render(<SiteLogoPanel cms={cms.client}/>);
       await screen.findByRole('button', { name: 'Edit logo' });
       expect(cms.from).toHaveBeenCalledTimes(1);
-      now.mockReturnValue(start + 60_000);
-      await act(async () => {
-        for (let i = 0; i < 100; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); }
-      });
-      expect(cms.from).toHaveBeenCalledTimes(2);
       expect(channel).not.toHaveBeenCalled();
       view.unmount();
-      now.mockReturnValue(start + 120_000);
+      clock.mockReturnValue(start + 48 * 60 * 60_000);
       await act(async () => { window.dispatchEvent(new Event('focus')); });
-      expect(cms.from).toHaveBeenCalledTimes(2);
-    } finally { view.unmount(); channel.mockRestore(); visibility.mockRestore(); now.mockRestore(); }
+      expect(cms.from).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); channel.mockRestore(); visibility.mockRestore(); clock.mockRestore(); }
   });
   it('falls back to approved brand on image-load error',async()=>{
     const user=userEvent.setup();const cms=logoCms();render(<SiteLogoPanel cms={cms.client} canPublish/>);

@@ -31,7 +31,11 @@ export type PaymentListPosition = {page:number;pageSize:number;sort:string};
 type Props = {
   title: string; rows: TableRow[]; columns: ColDef[];
   filters?: FilterDef[]; mobileMapping?: MobileCardMapping;
-  kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers';
+  kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers' | 'taxpayer-payments' | 'taxpayer-beneficiaries' | 'taxpayer-corrections' | 'taxpayer-notices';
+  exportKind?: string;
+  initialFilters?: Record<string, string>;
+  emptyMessage?: string;
+  onFiltersChange?: (applied: Record<string, string>) => void;
   onOpen: (record: TableRow) => void;
   search?: {value:string;onChange:(value:string)=>void};
   position?: {value:PaymentListPosition;onChange:(value:PaymentListPosition)=>void};
@@ -39,8 +43,8 @@ type Props = {
 };
 
 /** Standard Office Management table + filter workflow, Payment-configured. */
-export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, onOpen, overview, search, position }: Props) {
-  const { t } = useTranslation('payment');
+export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, exportKind, initialFilters, emptyMessage, onFiltersChange, onOpen, overview, search, position }: Props) {
+  const { t, i18n } = useTranslation('payment');
   const { t: tc } = useTranslation('common');
   const { isDesktop } = useUIState();
   const [localQuery, setLocalQuery] = useState('');
@@ -48,8 +52,8 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const setQuery=search?.onChange??setLocalQuery;
   const isDirectory=kind==='taxpayers';
   const [showFilters, setShowFilters] = useState(false);
-  const [draftFilters, setDraftFilters] = useState<Record<string,string>>({});
-  const [applied, setApplied] = useState<Record<string,string>>({});
+  const [draftFilters, setDraftFilters] = useState<Record<string,string>>(() => initialFilters ? { ...initialFilters } : {});
+  const [applied, setApplied] = useState<Record<string,string>>(() => initialFilters ? { ...initialFilters } : {});
   const [localPage, setLocalPage] = useState(1);
   const [localPageSize, setLocalPageSize] = useState(overview?5:10);
   const [localSort, setLocalSort] = useState('');
@@ -58,17 +62,34 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const setPageSize=(pageSize:number)=>position?position.onChange({page:1,pageSize,sort}):setLocalPageSize(pageSize);
   const setSort=(sort:string)=>position?position.onChange({page:1,pageSize,sort}):setLocalSort(sort);
 
+  const dateInvalid = Boolean(draftFilters.from && draftFilters.to && draftFilters.from > draftFilters.to);
+  const effectiveFilters = useMemo<FilterDef[]>(() => {
+    if (!dateInvalid) return filters;
+    const errorMsg = i18n.resolvedLanguage?.startsWith('bn')
+      ? 'শেষ তারিখ শুরুর তারিখের আগে হতে পারবে না।'
+      : 'To date must be on or after From date.';
+    return filters.map(f => (f.key === 'to' ? { ...f, error: errorMsg } : f));
+  }, [filters, dateInvalid, i18n.resolvedLanguage]);
+
   const filtered = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
+    const wantedYear = (applied.assessment_year || '').trim().replace(/–/g, '-');
+    const wantedHead = (applied.head || '').trim();
+    const checkJointAllocation = Boolean(wantedYear && wantedYear !== 'All' && wantedHead && wantedHead !== 'All');
     const filteredRows = rows.filter(row => {
-      if (search && !Object.entries(row).some(([key,val]) => !key.startsWith('sort_') && String(val ?? '').toLocaleLowerCase().includes(search))) return false;
-      return Object.entries(applied).every(([key,value]) => paymentFilterMatches(row,key,value));
+      if (search && !Object.entries(row).some(([k, val]) => !k.startsWith('__') && !k.startsWith('sort_') && String(val ?? '').toLocaleLowerCase().includes(search))) return false;
+      if (!Object.entries(applied).every(([key,value]) => paymentFilterMatches(row,key,value))) return false;
+      if (checkJointAllocation && typeof row.__allocation_tuples === 'string') {
+        const expectedTuple = `${wantedYear}::${wantedHead}`;
+        if (!row.__allocation_tuples.split('|').includes(expectedTuple)) return false;
+      }
+      return true;
     });
     if (!sort) return filteredRows;
     const desc = sort.startsWith('-');
     const key = desc ? sort.slice(1) : sort;
     return [...filteredRows].sort((a,b) => {
-      if(key==='date'||key==='last_activity') {
+      if(key==='date'||key==='last_activity'||key==='submitted_at') {
         const dateValue=(row:TableRow)=>typeof row.sort_date==='number'&&Number.isFinite(row.sort_date)?row.sort_date:paymentDateOrdinal(row[key]);
         const left=dateValue(a),right=dateValue(b);
         if(left===null)return right===null?0:1;
@@ -77,27 +98,30 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
       }
       if(key==='amount') {
         const parse=(v:unknown)=>{const raw=String(v??'').replace(/[,৳\s]/g,''); return /^-?\d+(?:\.\d+)?$/.test(raw)?Number(raw):null;};
-        const left=overview&&typeof a.sort_amount==='number'?a.sort_amount:parse(a[key]),right=overview&&typeof b.sort_amount==='number'?b.sort_amount:parse(b[key]);
+        const left=typeof a.sort_amount==='number'&&Number.isFinite(a.sort_amount)?a.sort_amount:parse(a[key]),right=typeof b.sort_amount==='number'&&Number.isFinite(b.sort_amount)?b.sort_amount:parse(b[key]);
         if(left===null)return right===null?0:1;
         if(right===null)return -1;
         return (left-right)*(desc?-1:1);
       }
       return String(a[key] ?? '').localeCompare(String(b[key] ?? ''), undefined, { numeric:true }) * (desc ? -1 : 1);
     });
-  }, [rows, query, applied, sort, overview]);
+  }, [rows, query, applied, sort]);
   const signature = JSON.stringify(applied);
   useEffect(() => { setLocalPage(1); }, [query, signature, localPageSize, localSort]);
   const visiblePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/pageSize)));
   const paged = filtered.slice((visiblePage-1)*pageSize,visiblePage*pageSize);
   const apply = () => {
+    if (dateInvalid) return;
     const {__paymentSort,...filterValues}=draftFilters;
     setApplied(filterValues);
+    onFiltersChange?.(filterValues);
     if(!isDesktop) setSort(__paymentSort ?? '');
     setShowFilters(false);
   };
   const reset = () => {
     setDraftFilters({});
     setApplied({});
+    onFiltersChange?.({});
     if(!isDesktop)setSort('');
     if(!position||isDesktop)setPage(1);
     setShowFilters(false);
@@ -109,7 +133,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const sortedKey = sort.replace(/^-/, '');
   const sortDirection = sort.startsWith('-') ? 'descending' as const : 'ascending' as const;
   const sortColumn = (key:string) => {
-    if (key === 'date'||key==='last_activity') {
+    if (key === 'date'||key==='last_activity'||key==='submitted_at') {
       // Newest → oldest → default; don't skip the ascending state.
       setSort(sort === '-'+key ? key : sort === key ? '' : '-'+key);
       return;
@@ -119,20 +143,34 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const hasActiveFilters = Object.values(applied).some(value=>Boolean(value)&&value!=='All') || (!isDesktop && !!sort);
   const sortOptions = isDirectory
     ? ['', '-last_activity','last_activity','taxpayer_name','-taxpayer_name']
-    : kind === 'transactions'
-    ? ['', '-date','date','taxpayer_name','-taxpayer_name','amount','-amount']
-    : kind === 'incidents'
-      ? ['', '-date','date','taxpayer','-taxpayer','id','-id']
-      : ['', 'taxpayer','-taxpayer','id','-id','amount','-amount'];
+    : kind === 'taxpayer-payments'
+    ? ['', '-date', 'date', 'payment_head', '-payment_head', 'amount', '-amount']
+    : kind === 'taxpayer-beneficiaries'
+      ? ['', 'beneficiary', '-beneficiary', 'amount', '-amount', 'date', '-date']
+      : kind === 'taxpayer-corrections'
+        ? ['', '-submitted_at', 'submitted_at', 'id', '-id', 'status', '-status']
+        : kind === 'taxpayer-notices'
+          ? ['', '-date', 'date', 'notice_case_type', '-notice_case_type', 'reference', '-reference', 'status', '-status']
+          : (kind === 'transactions' || kind === 'taxpayers')
+            ? ['', '-date','date','taxpayer_name','-taxpayer_name','amount','-amount']
+            : kind === 'incidents'
+              ? ['', '-date','date','taxpayer','-taxpayer','id','-id']
+              : ['', 'taxpayer','-taxpayer','id','-id','amount','-amount'];
   const sortOptionKeys:Record<string,string>={
     '':'paymentSort.default','-date':'paymentSort.newest','date':'paymentSort.oldest',
     '-last_activity':'paymentSort.newest','last_activity':'paymentSort.oldest',
+    '-submitted_at':'paymentSort.newest','submitted_at':'paymentSort.oldest',
     taxpayer:'paymentSort.taxpayerAsc','-taxpayer':'paymentSort.taxpayerDesc',
     taxpayer_name:'paymentSort.taxpayerAsc','-taxpayer_name':'paymentSort.taxpayerDesc',
+    payment_head:'paymentSort.headAsc','-payment_head':'paymentSort.headDesc',
+    beneficiary:'paymentSort.beneficiaryAsc','-beneficiary':'paymentSort.beneficiaryDesc',
+    notice_case_type:'paymentSort.typeAsc','-notice_case_type':'paymentSort.typeDesc',
+    reference:'paymentSort.recordAsc','-reference':'paymentSort.recordDesc',
+    status:'paymentSort.statusAsc','-status':'paymentSort.statusDesc',
     id:'paymentSort.recordAsc','-id':'paymentSort.recordDesc',
     amount:'paymentSort.amountAsc','-amount':'paymentSort.amountDesc'
   };
-  const mobileFilters:FilterDef[]=[...filters,{
+  const mobileFilters:FilterDef[]=[...effectiveFilters,{
     key:'__paymentSort', label:t('sort'), type:'select', options:sortOptions, optionKeys:sortOptionKeys
   }];
 
@@ -145,18 +183,18 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
         {(filters.length > 0||overview||(isDirectory&&!isDesktop)) && <button type="button" className={`table-card__toolbar-btn${(overview?.filterOpen??showFilters)?' table-card__toolbar-btn--active':''}`} onClick={overview?.onFilter??toggle} aria-expanded={overview?.filterOpen??showFilters}>
           <Filter size={13} aria-hidden="true"/>{t('filters')}
         </button>}
-        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(kind,overview?.exportColumns??columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
+        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(exportKind??kind,overview?.exportColumns??columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
         <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--print" onClick={()=>window.print()}><Printer size={13} aria-hidden="true"/>{tc('actions.print')}</button>
       </div>
-      {isDesktop && showFilters && filters.length > 0 && <div className="table-card__filter-panel"><FilterPanel filters={filters} values={draftFilters} onChange={change} onApply={apply} onReset={reset}/></div>}
+      {isDesktop && showFilters && effectiveFilters.length > 0 && <div className="table-card__filter-panel"><FilterPanel filters={effectiveFilters} values={draftFilters} onChange={change} onApply={apply} onReset={reset} applyDisabled={dateInvalid}/></div>}
       <AppliedFilterChips inCard values={applied} filters={filters} onClear={reset}/>
       <ResponsiveTable cols={columns} rows={paged} actions={actions} onActionClick={(_,row)=>onOpen(row)} onRowClick={onOpen}
-        mobileCardMapping={mobileMapping} noCard aria-label={title}
+        mobileCardMapping={mobileMapping} noCard aria-label={title} emptyMessage={emptyMessage}
         sortKey={sortedKey || undefined} sortDirection={sortDirection} onSortColumn={sortColumn}/>
       <div className="table-card__pagination"><Pagination page={visiblePage} total={filtered.length} perPage={pageSize} onPage={setPage}
         perPageOptions={[5,10,20,50]} onPerPageChange={setPageSize}/>{overview&&<button className="table-card__toolbar-btn" type="button" onClick={overview.onViewAll}>{t('viewAll',{defaultValue:t('transactions')})}</button>}</div>
     </section>
-    {!isDesktop && (filters.length > 0||isDirectory) && <MobileFilterOverlay isOpen={showFilters} filters={mobileFilters} values={draftFilters}
-      onChange={change} onApply={apply} onReset={reset} onClose={()=>setShowFilters(false)}/>}
+    {!isDesktop && (effectiveFilters.length > 0||isDirectory) && <MobileFilterOverlay isOpen={showFilters} filters={mobileFilters} values={draftFilters}
+      onChange={change} onApply={apply} onReset={reset} onClose={()=>setShowFilters(false)} applyDisabled={dateInvalid}/>}
   </>;
 }

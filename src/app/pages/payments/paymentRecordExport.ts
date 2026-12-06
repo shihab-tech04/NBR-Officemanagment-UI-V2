@@ -9,6 +9,26 @@ export function paymentFilterMatches(row:TableRow,key:string,wanted:string):bool
     const clean=(value:string)=>value.trim().replace(/–/g,'-');
     return observed.split(',').some(value=>clean(value)===clean(wanted));
   }
+  if(key==='service'){
+    if(typeof row.__filter_services==='string'){
+      return row.__filter_services.split('|').filter(Boolean).includes(wanted);
+    }
+    return String(row.__filter_service??row.payment_type??'')===wanted;
+  }
+  if(key==='head'){
+    return String(row.__filter_heads??'').split('|').filter(Boolean).includes(wanted);
+  }
+  if(key==='case_category'){
+    return String(row.__filter_case_category??'')===wanted;
+  }
+  if(key==='from'){
+    const d=String(row.__filter_date??row.date??'');
+    return Boolean(d)&&d>=wanted;
+  }
+  if(key==='to'){
+    const d=String(row.__filter_date??row.date??'');
+    return Boolean(d)&&d<=wanted;
+  }
   return observed===wanted;
 }
 

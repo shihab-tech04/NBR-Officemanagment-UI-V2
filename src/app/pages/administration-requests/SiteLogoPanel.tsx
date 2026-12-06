@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { createCmsRefreshGate, observeCmsForeground } from '../../services/cmsRefreshGate';
+import { createCmsRefreshGate } from '../../services/cmsRefreshGate';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
@@ -49,7 +49,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
   const [restoreRequested, setRestoreRequested] = useState(false);
   const readGate = useMemo(() => logoGate(cms), [cms]);
 
-  const loadLogo = useCallback(async (mode: 'auto' | 'initial' | 'manual' | 'verify') => {
+  const loadLogo = useCallback(async (mode: 'initial' | 'manual' | 'verify') => {
     if (!cms) { setLoading(false); return; }
     try {
       const data = await readGate.read(async () => {
@@ -70,13 +70,6 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
   useEffect(() => {
     void loadLogo('initial').catch(error => setMessage((error as Error).message));
   }, [readGate, loadLogo]);
-  useEffect(() => {
-    if (!cms) return;
-    return observeCmsForeground(() => {
-      if (editing || busy || publishInFlight.current) return;
-      void loadLogo('auto').catch(() => {});
-    });
-  }, [cms, readGate, loadLogo, editing, busy]);
 
   useEffect(() => {
     if (!selected) { setPendingUrl(null); return; }

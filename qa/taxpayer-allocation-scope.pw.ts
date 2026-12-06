@@ -115,7 +115,7 @@ for (const [width, language] of [[1280, 'en'], [390, 'bn']] as const) {
       sessionStorage.setItem('office_ui_entered', 'admin');
       localStorage.setItem('i18nextLng', languageId);
     }, language);
-    const corrections = page.getByRole('tab', { name: bn ? 'সংশোধন' : 'Corrections', exact: true });
+    const notices = page.getByRole('tab', { name: bn ? 'নোটিশ / মামলা' : 'Notices / Cases', exact: true });
     await page.goto(`/payments/taxpayer-360/${ownerTin}`);
     const payments = page.getByRole('tab', { name: bn ? 'পরিশোধ' : 'Payments', exact: true });
     await payments.click();
@@ -131,7 +131,7 @@ for (const [width, language] of [[1280, 'en'], [390, 'bn']] as const) {
     await expect(correctionForm).toHaveCount(0);
     await expect(page.getByRole('dialog')).toContainText('Recipient A');
     await page.keyboard.press('Escape');
-    await corrections.click();
+    await notices.click();
     await page.locator('.payment-module__table-card').getByRole('button', { name: bn ? /^বিস্তারিত দেখুন/ : /^View Details/ }).click();
     await expect(page.getByRole('dialog')).toContainText(reportReason);
     await page.getByRole('button', { name: bn ? 'সংশ্লিষ্ট পেমেন্ট দেখুন' : 'View related payment' }).click();
@@ -139,10 +139,10 @@ for (const [width, language] of [[1280, 'en'], [390, 'bn']] as const) {
     await expect(page.getByRole('dialog')).not.toContainText('Recipient B');
     await page.getByRole('button', { name: bn ? 'আবেদনে ফিরে যান' : 'Back to case' }).click();
     await expect(page.getByRole('dialog')).toContainText(reportReason);
-    await expect(corrections).toHaveAttribute('aria-selected', 'true');
+    await expect(notices).toHaveAttribute('aria-selected', 'true');
     await page.goto(`/payments/taxpayer-360/${otherTin}`);
-    await corrections.click();
-    await expect(page.getByText(bn ? 'এই করদাতার জন্য সংযুক্ত আবেদন বা প্রতিবেদন পাওয়া যায়নি।' : 'No linked correction requests or payment reports.')).toBeVisible();
+    await notices.click();
+    await expect(page.getByText(bn ? 'এই করদাতার জন্য সংযুক্ত নোটিশ বা মামলা পাওয়া যায়নি।' : 'No linked notices or cases for this taxpayer.', { exact: true }).filter({ visible: true })).toBeVisible();
     await expect(page.getByText(reportReason)).toHaveCount(0);
   });
 }

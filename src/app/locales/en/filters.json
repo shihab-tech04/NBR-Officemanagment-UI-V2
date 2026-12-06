@@ -103,6 +103,14 @@
     "recordAsc": "Record ID: A–Z",
     "recordDesc": "Record ID: Z–A",
     "amountAsc": "Amount: low to high",
-    "amountDesc": "Amount: high to low"
+    "amountDesc": "Amount: high to low",
+    "headAsc": "Payment Head: A–Z",
+    "headDesc": "Payment Head: Z–A",
+    "beneficiaryAsc": "Beneficiary: A–Z",
+    "beneficiaryDesc": "Beneficiary: Z–A",
+    "typeAsc": "Type: A–Z",
+    "typeDesc": "Type: Z–A",
+    "statusAsc": "Status: A–Z",
+    "statusDesc": "Status: Z–A"
   }
 }
