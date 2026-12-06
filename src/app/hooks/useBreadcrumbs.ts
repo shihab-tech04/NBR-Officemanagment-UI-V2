@@ -9,6 +9,7 @@ import { useRouteNav } from "./useRouteNav";
 export interface BreadcrumbItem {
   label: string;
   to?: string;
+  returnToPriorEntry?: boolean;
 }
 
 export function useBreadcrumbs() {
@@ -82,6 +83,7 @@ export function useBreadcrumbs() {
               : isTaxpayer360Detail
                 ? "/payments/taxpayer-360"
                 : undefined,
+        returnToPriorEntry: isTaxpayer360Detail && location.state?.fromTaxpayerDirectory === true,
       });
 
       if (isTaxpayer360Detail) {

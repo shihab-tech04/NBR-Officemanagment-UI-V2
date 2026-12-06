@@ -57,6 +57,11 @@ describe('Office taxpayer register/detail navigation',()=>{
     expect(directory).toContain('previewAccounts.map(preview=>');
     expect(directory).toContain('resolveVerifiedOfficeLedgerTin(preview.sampleTin,preview.accountId,profile??null)');
     expect(directory).toContain('buildTaxpayer360PaymentProjection(payments,scope,accountTinMap,language).rows');
+    expect(module).toContain('registrationLoading||registrationError?[]:registrationProfiles');
+    expect(module).toContain('buildTaxpayer360DirectoryRecord(');
+    expect(module).toContain('maskOverviewTin(profile.tin)');
+    expect(directory).toContain('sort_date:available?latest:null');
+    expect(module).not.toContain("toStoryTaxpayerPaymentRow(payment,tin,'all')");
     expect(module).not.toContain("toStoryTaxpayerPaymentRow(payment,preview.sampleTin,'all')");
     expect(module).toContain("storyPayments.map(toStoryPaymentRow)");
     expect(module).not.toContain('Connected SQL simulation profile (no official tax credit)');

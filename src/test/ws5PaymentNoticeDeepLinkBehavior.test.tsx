@@ -2,7 +2,7 @@ import { Suspense } from 'react';
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { Provider } from 'react-redux';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import '../app/i18n/config';
 import { PaymentRoute } from '../app/routes';
 import { store } from '../app/store';
@@ -37,6 +37,10 @@ function openDeepLink(paymentId: string) {
 }
 
 describe('WS5 combined Office notification deep-link behavior', () => {
+  beforeAll(async () => {
+    await import('../app/pages/payments/PaymentModulePage');
+  });
+
   it('fails closed for a well-formed but unavailable SQL payment ID', async () => {
     const view = openDeepLink(absentId);
     try {

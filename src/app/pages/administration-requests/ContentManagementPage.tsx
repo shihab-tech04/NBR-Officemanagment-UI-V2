@@ -8,6 +8,7 @@ import { AppModal } from '../../components/modals/AppModal';
 import { BannerFullPreview } from './BannerFullPreview';
 import { analyzeCroppedBanner, EMPTY_PALETTE, FALLBACK_PALETTE, PALETTE_KEYS, validateBannerPalette, type BannerPalette } from './bannerPalette';
 import { SiteLogoPanel } from './SiteLogoPanel';
+import { PublicIssueReportsPanel, usePublicReportCopy } from './PublicIssueReportsPanel';
 import { ImageCropDialog } from './ImageCropDialog';
 import { IMAGE_FILE_ACCEPT, MAX_IMAGE_BYTES } from './imageCrop';
 import { verifyPublicImage } from './verifyPublicImage';
@@ -83,7 +84,8 @@ function isBannerVersionConflict(error: unknown) {
 }
 
 export function ContentManagementPage() {
-  const [tab, setTab] = useState<'banners' | 'logo'>('banners');
+  const {copy:publicReportCopy}=usePublicReportCopy();
+  const [tab, setTab] = useState<'banners' | 'logo' | 'reports'>('banners');
   const [banners, setBanners] = useState<Banner[]>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [draft, setDraft] = useState<Banner | null>(null);
@@ -519,12 +521,21 @@ export function ContentManagementPage() {
     : /^Saved to SQL;|^Banner deletion verified in Office SQL/i.test(message) ? ' cms-message--success'
     : ' cms-message--error';
 
-  function handleTabKeyDown(currentTab: 'banners' | 'logo', event: React.KeyboardEvent<HTMLButtonElement>) {
+  const canReviewReports = authState === 'authorized' && !!authUid;
+  const tabs = [
+    { id: 'banners', label: 'Banner' },
+    { id: 'logo', label: 'Site Logo' },
+    ...(canReviewReports ? [{ id: 'reports' as const, label: publicReportCopy.title }] : []),
+  ] as const;
+
+  function handleTabKeyDown(currentTab: typeof tab, event: React.KeyboardEvent<HTMLButtonElement>) {
     if (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight') return;
     event.preventDefault();
-    const nextTab = currentTab === 'banners' ? 'logo' : 'banners';
+    const index = tabs.findIndex(item => item.id === currentTab);
+    const offset = event.key === 'ArrowRight' ? 1 : -1;
+    const nextTab = tabs[(index + offset + tabs.length) % tabs.length].id;
     setTab(nextTab);
-    document.getElementById(nextTab === 'banners' ? 'cms-tab-banners' : 'cms-tab-logo')?.focus();
+    document.getElementById(`cms-tab-${nextTab}`)?.focus();
   }
 
   return <main className="cms-page">
@@ -539,10 +550,14 @@ export function ContentManagementPage() {
     {(authState === 'checking' || initialLoading) && !banners.length && !loadError && <p role="status">Loading TaxPay content…</p>}
     {authState !== 'authorized' && authState !== 'checking' && <p className="cms-editor__note" role="status">You can edit and preview content here. Changes are published only when this Office session has existing publishing access.</p>}
     <div className="tab-bar" role="tablist" aria-label="Content type">
-      <button id="cms-tab-banners" type="button" role="tab" aria-selected={tab === 'banners'} aria-controls="cms-panel-banners" className={`tab-bar__tab${tab === 'banners' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('banners')} onKeyDown={event => handleTabKeyDown('banners', event)}>Banner</button>
-      <button id="cms-tab-logo" type="button" role="tab" aria-selected={tab === 'logo'} aria-controls="cms-panel-logo" className={`tab-bar__tab${tab === 'logo' ? ' tab-bar__tab--active' : ''}`} onClick={() => setTab('logo')} onKeyDown={event => handleTabKeyDown('logo', event)}>Site Logo</button>
+      {tabs.map(({ id, label }) => <button key={id} id={`cms-tab-${id}`} type="button" role="tab" aria-selected={tab === id}
+        aria-controls={`cms-panel-${id}`} className={`tab-bar__tab${tab === id ? ' tab-bar__tab--active' : ''}`}
+        onClick={() => setTab(id)} onKeyDown={event => handleTabKeyDown(id, event)}>{label}</button>)}
     </div>
     {tab === 'logo' ? <div id="cms-panel-logo" role="tabpanel" aria-labelledby="cms-tab-logo"><SiteLogoPanel cms={cms} canPublish={authState === 'authorized'} /></div>
+      : tab === 'reports' ? (canReviewReports
+        ? <div id="cms-panel-reports" role="tabpanel" aria-labelledby="cms-tab-reports"><PublicIssueReportsPanel key={authUid} /></div>
+        : <p role="alert">{publicReportCopy.denied}</p>)
       : <div id="cms-panel-banners" role="tabpanel" aria-labelledby="cms-tab-banners" className="cms-layout">
         <section className="cms-panel cms-list" aria-label="Banner list">
           <div className="cms-panel__heading cms-list__heading"><h2>Banners <span className="cms-count">{banners.length}</span></h2><button type="button" className="cms-add-button" disabled={busy || !cms} onClick={() => { if (!editing || window.confirm('Discard unsaved banner changes?')) addBanner(); }}><Plus size={16} aria-hidden="true"/> Add banner</button></div>

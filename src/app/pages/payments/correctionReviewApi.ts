@@ -1,5 +1,6 @@
 import { getAuditSqlClient, isSharedAuditMode } from "../audit/auditSharedSql";
 import {getOfficeCmsAuthClient,isVerifiedOfficeCmsPublisher} from "../../services/officeCmsBridge";
+import {validateTypedOfficeCorrection,type TypedOfficeCorrection} from "./officeTypedCorrection";
 
 export type CorrectionReviewAction =
   | "APPROVE"
@@ -53,6 +54,7 @@ export type OfficeCorrectionQueue = {
   enabled: boolean;
   role: "MAKER" | "REVIEWER" | "APPROVER" | "SUPER_ADMIN" | null;
   items: OfficeCorrectionInquiry[];
+  ordinaryCorrectionsRead?: true;
 };
 
 const validActions = new Set<CorrectionReviewAction>([
@@ -171,6 +173,10 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
     });
     const actions = row.availableActions.filter((action): action is CorrectionReviewAction =>
       typeof action === "string" && validActions.has(action as CorrectionReviewAction));
+    // Direct-admin actions must come from the verified server queue, never client inference.
+    if (response.role === "SUPER_ADMIN" && actions.some(action => action !== "APPROVE" && action !== "REJECT")) {
+      throw new Error("Unexpected legacy action in the Super Admin correction queue");
+    }
     if (actions.length !== row.availableActions.length) {
       throw new Error("Unsupported correction review action");
     }
@@ -205,6 +211,10 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
 }
 
 async function authenticatedClient() {
+  if (!isSharedAuditMode()) {
+    if (!(await isVerifiedOfficeCmsPublisher())) throw new Error("Verified Office Super Admin sign-in is required");
+    return getOfficeCmsAuthClient();
+  }
   const db = getAuditSqlClient();
   const { data, error } = await db.auth.getUser();
   if (error || !data.user || data.user.is_anonymous) {
@@ -224,15 +234,19 @@ export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQ
   const items: OfficeCorrectionInquiry[] = [];
   let cursor: CorrectionQueueCursor | null = null;
   let role: OfficeCorrectionQueue["role"] = null;
-  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
-    const { data, error } = await db.rpc(direct?"payment_v1_original_report_queue_page":"payment_v1_correction_queue_page", {
+  const lanes = direct ? ["payment_v1_original_report_queue_page","payment_v1_correction_queue_page"] : ["payment_v1_correction_queue_page"];
+  for (const lane of lanes) {
+    cursor=null;seenCursors.clear();
+    let complete=false;
+    for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
+    const { data, error } = await db.rpc(lane, {
       p_limit: pageSize,
       p_after_received_at: cursor?.receivedAt ?? null,
       p_after_request_id: cursor?.requestId ?? null,
     });
     if (error) throw new Error(`Office correction queue failed: ${error.message}`);
     const page = asCorrectionQueuePage(data);
-    if(direct && (page.role!=="SUPER_ADMIN" || page.items.some(item=>item.caseKind!=="UNSOLICITED_PAYMENT_REPORT"||item.availableActions.some(a=>a!=="APPROVE"&&a!=="REJECT")))) throw Error("Unexpected original report authority");
+    if(direct && (page.role!=="SUPER_ADMIN" || page.items.some(item=>item.caseKind!==(lane==="payment_v1_original_report_queue_page"?"UNSOLICITED_PAYMENT_REPORT":"CORRECTION_REVIEW")||item.availableActions.some(a=>a!=="APPROVE"&&a!=="REJECT")))) throw Error("Unexpected direct correction authority");
     if(!direct && page.role==="SUPER_ADMIN") throw Error("Unexpected shared correction role");
     if (role !== null && role !== page.role) {
       throw new Error("Office correction role changed during history pagination; retry");
@@ -245,15 +259,19 @@ export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQ
       seenCases.add(item.requestId);
       items.push(item);
     }
-    if (page.nextCursor === null) return { enabled: true, role, items };
+    if (page.nextCursor === null) {complete=true;break;}
     const cursorKey = page.nextCursor.receivedAt + "|" + page.nextCursor.requestId;
     if (seenCursors.has(cursorKey) || page.items.length === 0) {
       throw new Error("Correction history page did not advance; retry");
     }
     seenCursors.add(cursorKey);
     cursor = page.nextCursor;
+    }
+    if(!complete)throw new Error("Correction history exceeds the safe retrieval limit");
   }
-  throw new Error("Correction history exceeds the safe retrieval limit");
+  // Direct reads must complete and validate the ordinary lane before a
+  // dashboard can distinguish an empty correction queue from report-only data.
+  return {enabled:true,role,items,...(direct?{ordinaryCorrectionsRead:true as const}:{})};
 }
 
 export async function submitOfficeCorrectionDecision(
@@ -261,12 +279,13 @@ export async function submitOfficeCorrectionDecision(
   action: CorrectionReviewAction,
   reason: string,
   idempotencyKey: string,
+  caseKind?: OfficeCorrectionInquiry["caseKind"],
 ): Promise<{ messageId: string; queued: boolean; replayed: boolean }> {
   const direct=!isSharedAuditMode();
   if(direct && (!await isVerifiedOfficeCmsPublisher() || !["APPROVE","REJECT"].includes(action))) throw Error("Verified Super Admin report decision required");
   if(!direct && action==="APPROVE") throw Error("Direct report decision requires verified Super Admin session");
   const db=direct?getOfficeCmsAuthClient():await authenticatedClient();
-  const { data, error } = await db.rpc(direct?"payment_v1_original_report_action":"payment_v1_correction_officer_action", {
+  const { data, error } = await db.rpc(direct&&caseKind!=="CORRECTION_REVIEW"?"payment_v1_original_report_action":"payment_v1_correction_officer_action", {
     p_request_id: requestId,
     p_action: action,
     p_reason: reason,
@@ -291,6 +310,8 @@ export type OfficeInitiatedCorrection = Readonly<{
   reason:string; requestedOutcome:string; evidenceNote:string; officerRole:string;
   createdAt:string; deliveryState:string; sourceConfirmed:boolean;
   sourceReviewState:string|null;
+  typedCorrection?:TypedOfficeCorrection|null;
+  sourceAppliedCorrection?:{assessmentYear:string;circle:string;headCode:string;paymentId:string;decisionMessageId:string;sourceProject:string;allocationIndex:number|null;allocationId:string|null}|null;
 }>;
 
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -298,8 +319,8 @@ const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}
 export async function submitOfficeInitiatedCorrection(input:Readonly<{
   paymentId:string;taxpayerTin:string;originalReference:string;
   reason:string;requestedOutcome:string;evidenceNote:string;idempotencyKey:string;
+  correction?:TypedOfficeCorrection;
 }>):Promise<{caseId:string;queued:true;replayed:boolean}> {
-  if(!isSharedAuditMode())throw Error('Office correction SQL is unavailable');
   const db=await authenticatedClient();
   if(!uuidPattern.test(input.paymentId)||!uuidPattern.test(input.idempotencyKey)||
       !/^\d{12,13}$/.test(input.taxpayerTin)||
@@ -308,11 +329,13 @@ export async function submitOfficeInitiatedCorrection(input:Readonly<{
       input.requestedOutcome.trim().length<10||input.requestedOutcome.trim().length>600||
       input.evidenceNote.trim().length<10||input.evidenceNote.length>2000)
     throw Error('Complete a verified payment reference, taxpayer, reason, outcome and evidence.');
+  if(input.correction&&!validateTypedOfficeCorrection(input.correction))throw Error('Invalid or unchanged typed correction values.');
   const {data,error}=await db.rpc('payment_v1_office_initiate_correction',{
     p_payment_id:input.paymentId,p_taxpayer_tin:input.taxpayerTin,
     p_original_reference:input.originalReference,p_reason:input.reason,
     p_requested_outcome:input.requestedOutcome,p_evidence_note:input.evidenceNote,
     p_idempotency_key:input.idempotencyKey,
+    ...(input.correction?{p_correction:input.correction}:{}),
   });
   if(error)throw Error(`Office correction initiation failed: ${error.message}`);
   if(!data||!uuidPattern.test(String(data.caseId??''))||data.queued!==true)
@@ -321,7 +344,7 @@ export async function submitOfficeInitiatedCorrection(input:Readonly<{
 }
 
 export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCorrection[]> {
-  if(!isSharedAuditMode())return [];
+  if(!isSharedAuditMode() && !(await isVerifiedOfficeCmsPublisher()))return [];
   const db=await authenticatedClient();
   const {data,error}=await db.rpc('payment_v1_office_initiated_correction_history',{p_limit:100});
   if(error)throw Error(`Office initiation history failed: ${error.message}`);
@@ -334,12 +357,21 @@ export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCo
        typeof item.evidenceNote!=='string'||typeof item.createdAt!=='string'||
        typeof item.deliveryState!=='string'||typeof item.sourceConfirmed!=='boolean')
       throw Error('Invalid Office initiated correction history item');
+    const typed=item.typedCorrection as TypedOfficeCorrection|null|undefined;
+    const applied=item.sourceAppliedCorrection as OfficeInitiatedCorrection['sourceAppliedCorrection'];
+    if(typed&&!validateTypedOfficeCorrection(typed))throw Error('Invalid typed correction history');
+    if(applied&&(!typed||item.sourceConfirmed!==true||item.deliveryState!=='ACKNOWLEDGED'||item.sourceReviewState!=='APPROVED'||
+      applied.paymentId!==item.sourcePaymentId||applied.decisionMessageId!==item.caseId||applied.sourceProject!=='v2'||
+      applied.allocationIndex!==typed.allocationIndex||applied.allocationId!==typed.allocationId||
+      applied.assessmentYear!==typed.proposedAY||applied.circle!==typed.proposedCircle||applied.headCode!==typed.proposedHeadCode))throw Error('Invalid typed correction applied history');
+    if(typed&&item.sourceConfirmed===true&&!applied)throw Error('Missing source applied correction');
     return {caseId:item.caseId as string,sourcePaymentId:item.sourcePaymentId as string,
       originalReference:item.originalReference, taxpayerTin:item.taxpayerTin,
       reason:item.reason,requestedOutcome:item.requestedOutcome,evidenceNote:item.evidenceNote,
       officerRole:String(item.officerRole??''),createdAt:item.createdAt,
       deliveryState:item.deliveryState,sourceConfirmed:item.sourceConfirmed,
       sourceReviewState:typeof item.sourceReviewState==='string'?item.sourceReviewState:null,
+      typedCorrection:typed??null,sourceAppliedCorrection:applied??null,
     } as OfficeInitiatedCorrection;
   });
 }

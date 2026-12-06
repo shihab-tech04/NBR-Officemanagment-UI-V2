@@ -3,7 +3,7 @@ import {Wallet,CreditCard,Users,FileCheck,FilePenLine,Filter,Download,Printer} f
 import type {StoryPayment} from './story1OfficeApi';
 import {StatCard} from '../../components/cards/StatCard';
 import {formatKpiDisplayValue} from '../../components/cards/KpiRow';
-import {listOfficeCorrectionInquiries,type OfficeCorrectionInquiry} from './correctionReviewApi';
+import {listOfficeCorrectionInquiries,type OfficeCorrectionQueue} from './correctionReviewApi';
 import {officeMoney} from './officeTransactionDetails';
 import {toStoryPaymentRow} from './story1PaymentPresentation';
 import {PaymentRecordList} from './PaymentRecordList';
@@ -27,13 +27,13 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   const scrollToFilters=useRef(false);
   useEffect(()=>{if(filterOpen&&isDesktop&&scrollToFilters.current){document.getElementById('office-ref-filters')?.scrollIntoView({block:'nearest'});scrollToFilters.current=false;}},[filterOpen,isDesktop]);
   const [draft,setDraft]=useState(filters);
-  const [corrections,setCorrections]=useState<OfficeCorrectionInquiry[]|null>(null);
+  const [correctionQueue,setCorrectionQueue]=useState<OfficeCorrectionQueue|null>(null);
   const [correctionLoading,setCorrectionLoading]=useState(true);
   useEffect(()=>{
     let active=true,request=0;
-    const refresh=()=>{const current=++request;setCorrectionLoading(true);setCorrections(null);void listOfficeCorrectionInquiries().then(q=>{
-      if(active&&request===current){setCorrections(overviewAuthorizedCorrections(q));setCorrectionLoading(false);}
-    }).catch(()=>{if(active&&request===current){setCorrections(null);setCorrectionLoading(false);}});};
+    const refresh=()=>{const current=++request;setCorrectionLoading(true);setCorrectionQueue(null);void listOfficeCorrectionInquiries().then(q=>{
+      if(active&&request===current){setCorrectionQueue(q);setCorrectionLoading(false);}
+    }).catch(()=>{if(active&&request===current){setCorrectionQueue(null);setCorrectionLoading(false);}});};
     refresh();window.addEventListener('focus',refresh);
     return()=>{active=false;window.removeEventListener('focus',refresh);};
   },[]);
@@ -41,9 +41,10 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   const lines=useMemo(()=>available?overviewLines(payments):[],[available,payments]);
   const scoped=useMemo(()=>filterOverviewLines(lines,filters),[lines,filters]);
   const parents=overviewParents(scoped);
-  const parentIds=new Set(parents.map(p=>p.id));
   const activeFilters=Object.values(filters).some(Boolean);
-  const cases=available&&corrections!==null?corrections.filter(c=>!activeFilters||Boolean(c.sourcePaymentId&&parentIds.has(c.sourcePaymentId))):null;
+  const cases=available&&correctionQueue?overviewAuthorizedCorrections(correctionQueue,activeFilters?{
+    lines,selected:scoped,byAllocation:Boolean(filters.head||filters.year),
+  }:undefined):null;
   const amountScope=overviewAmountScope(filters);
   const total=sumOverviewAmount(scoped,amountScope);
   const allocationTotal=sumOverview(scoped);

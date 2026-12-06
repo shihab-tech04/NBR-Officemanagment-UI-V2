@@ -2,7 +2,7 @@ import { useMemo, useState, useEffect, useRef } from 'react';
 import { useLocation, useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
 import { AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, CreditCard, FilePlus2, Wallet } from 'lucide-react';
-import { PaymentRecordList } from './PaymentRecordList';
+import { PaymentRecordList, type PaymentListPosition } from './PaymentRecordList';
 import { PaymentCategoryTag } from './PaymentCategoryTag';
 import { DynamicDetailsDrawer } from '../../components/drawers/DynamicDetailsDrawer';
 import { AppModal } from '../../components/modals/AppModal';
@@ -21,9 +21,10 @@ import {
 import { demoTransactions, demoUserIds, transactionTotalMinor } from './paymentScenarioModel';
 import { loadSimulationHistory,loadSimulationNotices,type SimulationTransaction,type SimulationNotice } from './simulatedPaymentsApi';
 import { getStoryPayments, getStoryNotices, type StoryPayment, type StoryNotice } from './story1OfficeApi';
-import { toStoryPaymentRow } from './story1PaymentPresentation';
-import {buildTaxpayer360DirectoryRows} from './officeTaxpayer360Directory';
+import { toStoryPaymentRow, toStoryTaxpayerPaymentRow } from './story1PaymentPresentation';
+import { buildTaxpayer360DirectoryRows, buildTaxpayer360DirectoryRecord } from './officeTaxpayer360Directory';
 import { OfficeTransactionDrawer } from './OfficeTransactionDrawer';
+import { getOfficePaymentItems } from './officeTransactionDetails';
 import {OfficeTaxJourney} from './OfficeTaxJourney';
 import {OfficeConsolidatedTaxpayerLedger} from './OfficeConsolidatedTaxpayerLedger';
 import { OfficeTaxpayerLedgerContext, type OfficeTaxpayerLedgerContextValue } from './officeLedgerRegister';
@@ -31,7 +32,7 @@ import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJ
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
 import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview';
-import { emptyOverviewFilters, filterOverviewLines, overviewLines, overviewParents, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
+import { emptyOverviewFilters, filterOverviewLines, maskOverviewTin, overviewAuthorizedCorrections, overviewLines, overviewParents, safeOverviewName, type OverviewFilters, type OverviewPeriod } from './officePaymentReferenceModel';
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { buildOfficeBeneficiaryDirectoryRows, buildTaxpayer360BeneficiaryProjection } from './officeBeneficiaryDirectory';
 import {
@@ -44,7 +45,8 @@ import {
 import { linkedScopedTaxpayerCorrections, type TaxpayerDashboardFilters } from './officeTaxpayerDashboardModel';
 import { OfficeTaxpayer360Dashboard } from './OfficeTaxpayer360Dashboard';
 import { setTaxpayerBreadcrumb } from './taxpayerBreadcrumbStore';
-import {getOfficeTaxpayerRegistrations,getOfficePreviewTaxpayers,REGISTRATION_FIELDS,type OfficePreviewTaxpayer,type TaxpayerRegistrationProfile,type RegistrationField} from './officeTaxpayerRegistrationProfiles';
+import {getOfficePreviewTaxpayers,REGISTRATION_FIELDS,type OfficePreviewTaxpayer,type TaxpayerRegistrationProfile,type RegistrationField} from './officeTaxpayerRegistrationProfiles';
+import {useOfficeTaxpayerRegistrationCache} from './officeTaxpayerRegistrationCache';
 import {OfficeTaxpayerRegistrationDetails} from './OfficeTaxpayerRegistrationDetails';
 import {resolveVerifiedOfficeLedgerTin} from './officeVerifiedLedgerIdentity';
 import { linkedTaxpayerCorrections } from './officeTaxpayerCorrections';
@@ -61,6 +63,9 @@ import {
   type OfficeCorrectionInquiry,
   type OfficeCorrectionQueue,
 } from './correctionReviewApi';
+
+import {normalizeCorrectionAY,officeCorrectionTargets,validateTypedOfficeCorrection,type OfficeCorrectionTarget,type TypedOfficeCorrection} from './officeTypedCorrection';
+import {officeProposalOptions} from './officeCorrectionCatalogue';
 
 const money = (amount: number) => `৳${new Intl.NumberFormat('en-BD').format(amount)}`;
 const normal = (value: string) => value || '—';
@@ -147,7 +152,8 @@ const moduleDrafts:Record<'corrections'|'incidents'|'offline-events',TableRow[]>
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'] as const;
 type PaymentPage = typeof pages[number];
 type DraftKind = 'corrections' | 'incidents' | 'offline-events';
-type Details = { title:string; record:TableRow } | null;
+type CorrectionDraftContext = {tin:string;paymentId:string;year:string;profileScope:string};
+type Details = { title:string; record:TableRow; taxpayerScope?:string; returnToCaseId?:string } | null;
 const firstDraft = { outcome:'', tin:'', type:'', ay:'', component:'', reduces:'', amount:'', reference:'', source:'', reason:'', evidence:'', noticed:'', altContact:'', nid:'', mobile:'' };
 
 export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;taxpayerTin?:string;paymentId?:string}) {
@@ -160,7 +166,20 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const navigate = useNavigate();
   const location = useLocation();
   const current:PaymentPage = pages.includes(page as PaymentPage) ? page as PaymentPage : 'overview';
-  const [scopeYear,setScopeYear] = useState('all');
+  const [moduleScopeYear,setModuleScopeYear] = useState('all');
+  const profileRoute=current==='taxpayer-360'&&Boolean(taxpayerTin);
+  const profileView=location.state?.profileView?.tin===taxpayerTin?location.state?.profileView:undefined;
+  const taxpayerTab=profileRoute?(profileView?.tab??'dashboard'):'identity';
+  const scopeYear=profileRoute?(profileView?.year??'all'):moduleScopeYear;
+  const updateProfileView=(tab:string,year:string)=>
+    navigate(location.pathname,{
+      replace:true,preventScrollReset:true,state:{...location.state,profileView:{tab,year,tin:taxpayerTin}},
+    });
+  const setTaxpayerTab=(tab:string)=>updateProfileView(tab,scopeYear);
+  const setScopeYear=(year:string)=>{
+    if(profileRoute)void updateProfileView(taxpayerTab,year);
+    else setModuleScopeYear(year);
+  };
   // Overview and Transactions use different route components. Keep the
   // applied dashboard selection on its history entry so Back can restore it.
   const overviewFilters:OverviewFilters = location.state?.overviewFilters ?? emptyOverviewFilters;
@@ -168,6 +187,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const transactionOverviewFilters:OverviewFilters|null|undefined = current==='transactions' && !paymentId
     ? location.state?.transactionOverviewFilters
     : undefined;
+  const correctionOverviewFilters:OverviewFilters|undefined = current==='corrections'
+    ? location.state?.correctionOverviewFilters
+    : undefined;
+  const directoryPosition:PaymentListPosition=location.state?.directoryPosition??{page:1,pageSize:10,sort:''};
+  const updateDirectory=(directoryQuery:string,directoryPosition:PaymentListPosition)=>
+    navigate(location.pathname,{replace:true,preventScrollReset:true,state:{directoryQuery,directoryPosition}});
   const updateOverviewSelection=(filters:OverviewFilters,period:OverviewPeriod)=>
     navigate(location.pathname,{replace:true,preventScrollReset:true,state:{overviewFilters:filters,overviewPeriod:period}});
   const [paymentDataset,setPaymentDataset] = useState<'reference'|'scenarios'|'connected'>('reference');
@@ -210,32 +235,21 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [liveError,setLiveError] = useState('');
   const [liveLoading,setLiveLoading] = useState(true);
   const [kpiOpen,setKpiOpen] = useState(true);
-  const [selectedTin,setSelectedTin] = useState<string>(taxpayerTin??'');
-  const [taxpayerTab,setTaxpayerTab] = useState('dashboard');
+  const selectedTin=taxpayerTin??'';
   const [dashboardPaymentFilterSeed,setDashboardPaymentFilterSeed] = useState<Record<string,string>|null>(null);
   const [dashboardPaymentSeedNonce,setDashboardPaymentSeedNonce] = useState(0);
   const [taxpayerPaymentFilters,setTaxpayerPaymentFilters] = useState<Record<string,string>>({});
   const [dashboardCorrectionFilterSeed,setDashboardCorrectionFilterSeed] = useState<Record<string,string>|null>(null);
   const [dashboardCorrectionSeedNonce,setDashboardCorrectionSeedNonce] = useState(0);
-  const prevTaxpayerTin=useRef<string|undefined>(undefined);
   useEffect(()=>{
-    const nextTin=taxpayerTin??'';
-    setSelectedTin(nextTin);
-    if(prevTaxpayerTin.current!==nextTin){
-      prevTaxpayerTin.current=nextTin;
-      setTaxpayerTab('dashboard');
-      setDashboardPaymentFilterSeed(null);
-      setDashboardPaymentSeedNonce(0);
-      setTaxpayerPaymentFilters({});
-      setDashboardCorrectionFilterSeed(null);
-      setDashboardCorrectionSeedNonce(0);
-      setDetails(null);
-      if(current==='taxpayer-360')setScopeYear('all');
-    }
-  },[taxpayerTin,current]);
+    setDashboardPaymentFilterSeed(null);
+    setTaxpayerPaymentFilters({});
+    setDashboardCorrectionFilterSeed(null);
+  },[selectedTin]);
   const [previewAccounts,setPreviewAccounts] = useState<OfficePreviewTaxpayer[]>([]);
   const [previewLoading,setPreviewLoading] = useState(false);
   const [previewError,setPreviewError] = useState('');
+  const [previewRefreshKey,setPreviewRefreshKey] = useState(0);
   useEffect(()=>{
     if(current!=='taxpayer-360'){setPreviewAccounts([]);setPreviewError('');return;}
     let active=true,inFlight=false;
@@ -257,40 +271,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     window.addEventListener('focus',onFocus);
     document.addEventListener('visibilitychange',onVisible);
     return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
-  },[current]);
-  const [registrationProfiles,setRegistrationProfiles] = useState<TaxpayerRegistrationProfile[]>([]);
-  const [registrationLoading,setRegistrationLoading] = useState(false);
-  const [registrationError,setRegistrationError] = useState('');
-  useEffect(()=>{
-    if(current!=='taxpayer-360'){setRegistrationProfiles([]);setRegistrationError('');return;}
-    let active=true,inFlight=false;
-    setRegistrationLoading(true);setRegistrationProfiles([]);setRegistrationError('');
-    const refresh=async()=>{
-      if(!active||inFlight||document.visibilityState==='hidden')return;
-      inFlight=true;
-      try{
-        const items=await getOfficeTaxpayerRegistrations();
-        if(active){setRegistrationProfiles(items);setRegistrationError('');}
-      }catch(error){
-        if(active){
-          setRegistrationProfiles([]);
-          setRegistrationError(error instanceof Error?error.message:'Profile source unavailable');
-        }
-      }finally{
-        inFlight=false;
-        if(active)setRegistrationLoading(false);
-      }
-    };
-    const onFocus=()=>{void refresh();};
-    const onVisible=()=>{if(document.visibilityState==='visible')void refresh();};
-    void refresh();
-    const timer=window.setInterval(()=>{void refresh();},30000);
-    window.addEventListener('focus',onFocus);
-    document.addEventListener('visibilitychange',onVisible);
-    return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
-  },[current]);
+  },[current,previewRefreshKey]);
+  const {profiles:registrationProfiles,loading:registrationLoading,error:registrationError}=
+    useOfficeTaxpayerRegistrationCache(current==='taxpayer-360');
   const [analyticsTab,setAnalyticsTab] = useState('insights');
-  const [details,setDetails] = useState<Details>(null);
+  const taxpayerDetailsScope=current==='taxpayer-360'&&selectedTin?selectedTin+':'+scopeYear:undefined;
+  const [storedDetails,setDetails] = useState<Details>(null);
+  const details=storedDetails?.taxpayerScope===taxpayerDetailsScope?storedDetails:null;
+  useEffect(()=>{
+    if(storedDetails?.taxpayerScope&&storedDetails.taxpayerScope!==taxpayerDetailsScope)setDetails(null);
+  },[storedDetails,taxpayerDetailsScope]);
   const [paymentLinkUnavailable,setPaymentLinkUnavailable]=useState(false);
   const handledPaymentLink=useRef<string|null>(null);
   useEffect(()=>{
@@ -328,9 +318,26 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [initiationStatus,setInitiationStatus]=useState('');
   const [draftKind,setDraftKind] = useState<DraftKind | null>(null);
   const [draft,setDraft] = useState(firstDraft);
+  const [correctionDraftContext,setCorrectionDraftContext] = useState<CorrectionDraftContext|null>(null);
+  const contextualDraftOpen=draftKind==='corrections'&&correctionDraftContext!==null&&correctionDraftContext.profileScope===taxpayerDetailsScope;
   const [draftPreview,setDraftPreview] = useState(false);
+  const [typedTargetKey,setTypedTargetKey]=useState('');
+  const [typedProposal,setTypedProposal]=useState({proposedAY:'',proposedCircle:'',proposedHeadCode:''});
+  const typedTargets=officeCorrectionTargets(storyPayments,draft.tin.trim(),draft.reference.trim()).filter(target=>
+    !correctionDraftContext||target.paymentId===correctionDraftContext.paymentId&&
+      (correctionDraftContext.year==='all'||normalizeCorrectionAY(target.currentAY)===normalizeCorrectionAY(correctionDraftContext.year)));
+  const typedTarget=typedTargets.find(target=>target.key===typedTargetKey);
+  const typedCorrection:TypedOfficeCorrection|null=typedTarget?{allocationIndex:typedTarget.allocationIndex,allocationId:typedTarget.allocationId,currentAY:typedTarget.currentAY,currentCircle:typedTarget.currentCircle,currentHeadCode:typedTarget.currentHeadCode,...typedProposal}:null;
+  const isDirectCorrection=draftKind==='corrections'&&officeCorrectionQueue.role==='SUPER_ADMIN';
   const [formError,setFormError] = useState('');
   const [errors,setErrors] = useState<Record<string,string>>({});
+  useEffect(()=>{
+    if(correctionDraftContext&&correctionDraftContext.profileScope!==taxpayerDetailsScope){
+      setDraftKind(null);
+      setCorrectionDraftContext(null);
+    }
+  },[correctionDraftContext,taxpayerDetailsScope]);
+  const chooseTypedTarget=(key:string)=>{const target=typedTargets.find(item=>item.key===key);setTypedTargetKey(key);setTypedProposal({proposedAY:target?.currentAY??'',proposedCircle:target?.currentCircle??'',proposedHeadCode:target?.currentHeadCode??''});setDraftPreview(false);setFormError('');};
   useEffect(()=>{
     let active=true;
     const sync=async()=>{
@@ -352,7 +359,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   },[selectedTin]);
   useEffect(()=>{
     if(current!=='corrections' && !(current==='taxpayer-360' && !!selectedTin &&
-      (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='notices'||taxpayerTab==='taxJourney'||taxpayerTab==='ledger')))return;
+      (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='notices'||taxpayerTab==='paymentsTab'||taxpayerTab==='taxJourney'||taxpayerTab==='ledger')))return;
     let active=true;
     const refresh=async()=>{
       try{
@@ -383,7 +390,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     return()=>{active=false;window.clearInterval(timer);};
   },[current,correctionRefreshKey,selectedTin,taxpayerTab]);
   const goto = (id:PaymentPage) => navigate(`/payments/${id}`);
-  const view = (record:TableRow,title:string) => setDetails({record,title});
+  const view = (record:TableRow,title:string) => setDetails({record,title,taxpayerScope:taxpayerDetailsScope});
   const closeTransactionDetails=()=>{
     setDetails(null);
     if(paymentId)navigate('/payments/transactions',{replace:true});
@@ -395,6 +402,13 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     (current === 'transactions' || current === 'taxpayer-360' || current === 'overview')
     ? storyPayments.find(payment => payment.id === String(details?.record.payment_ref ?? '')) ?? null
     : null;
+  const correctionPayment=taxpayerDetailsScope&&taxpayerTab==='paymentsTab'&&
+    !storyLoading&&!storyError&&!officeCorrectionLoading&&officeCorrectionQueue.enabled&&
+    officeCorrectionQueue.role==='SUPER_ADMIN'&&officeCorrectionQueue.ordinaryCorrectionsRead&&selectedStoryPayment&&
+    getOfficePaymentItems(selectedStoryPayment,{taxpayerTin:selectedTin,assessmentYear:scopeYear}).length>0
+    ?selectedStoryPayment:null;
+  const contextualTargets=correctionPayment?officeCorrectionTargets([correctionPayment],selectedTin,correctionPayment.id).filter(target=>
+    scopeYear==='all'||normalizeCorrectionAY(target.currentAY)===normalizeCorrectionAY(scopeYear)):[];
   const selectedCorrectionId=typeof details?.record.__correctionInquiryId==='string'
     ?details.record.__correctionInquiryId:null;
   const selectedCorrectionActions=Array.isArray(details?.record.__correctionAvailableActions)
@@ -402,8 +416,15 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const correctionActionLabel=(action:CorrectionReviewAction)=>
     t(`officeCorrectionAction.${action}`,{defaultValue:action.replace(/_/g,' ')});
 
-  const openDraft=(kind:DraftKind)=>{setDraftKind(kind);setDraft(firstDraft);setDraftPreview(false);setFormError('');setErrors({});setInitiationIdempotencyKey(crypto.randomUUID());setInitiationStatus('');};
-  const change=(key:keyof typeof firstDraft,value:string)=>{setDraft(s=>({...s,[key]:value}));setDraftPreview(false);setFormError('');setErrors(s=>({...s,[key]:''}));};
+  const openDraft=(kind:DraftKind,context:CorrectionDraftContext|null=null,target?:OfficeCorrectionTarget)=>{
+    setDraftKind(kind);
+    setCorrectionDraftContext(context);
+    setDraft(context?{...firstDraft,tin:context.tin,reference:context.paymentId}:firstDraft);
+    setDraftPreview(false);setFormError('');setErrors({});setInitiationIdempotencyKey(crypto.randomUUID());setInitiationStatus('');
+    setTypedTargetKey(target?.key??'');
+    setTypedProposal({proposedAY:target?.currentAY??'',proposedCircle:target?.currentCircle??'',proposedHeadCode:target?.currentHeadCode??''});
+  };
+  const change=(key:keyof typeof firstDraft,value:string)=>{if(key==='tin'||key==='reference'){setTypedTargetKey('');setTypedProposal({proposedAY:'',proposedCircle:'',proposedHeadCode:''});}setDraft(s=>({...s,[key]:value}));setDraftPreview(false);setFormError('');setErrors(s=>({...s,[key]:''}));};
   const previewDraft=()=>{
     const required = draftKind === 'offline-events'
       ? ['tin','type','ay','component','amount','reference','source','reason','evidence']
@@ -419,14 +440,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     }
     if(draftKind==='offline-events' && draft.type==='LIABILITY_REDUCED' && !draft.reduces)next.reduces=t('required');
     if(draftKind==='offline-events' && (!Number.isFinite(Number(draft.amount)) || Number(draft.amount)<=0))next.amount=t('amountError');
+    if(isDirectCorrection&&(!typedCorrection||!validateTypedOfficeCorrection(typedCorrection))){setErrors(next);setFormError(t('typedCorrectionInvalid'));return;}
     setErrors(next);
     if(Object.keys(next).length){setFormError(t('required'));return;}
     setFormError('');setDraftPreview(true);
   };
   const submitInitiatedCorrection=async()=>{
     if(draftKind!=='corrections'||!draftPreview||initiationSubmitting)return;
-    if(officeCorrectionQueue.role!=='MAKER'&&officeCorrectionQueue.role!=='APPROVER'){
-      setFormError(i18n.resolvedLanguage?.startsWith('bn')?'অনুমোদিত মেকার বা অ্যাপ্রুভার ভূমিকা প্রয়োজন।':'An active Maker or Approver role is required.');return;
+    if(!officeCorrectionQueue.enabled||officeCorrectionQueue.role!=='SUPER_ADMIN'||
+      (correctionDraftContext&&correctionDraftContext.profileScope!==taxpayerDetailsScope)){
+      setFormError(i18n.resolvedLanguage?.startsWith('bn')?'অনুমোদিত সুপার অ্যাডমিন সেশন প্রয়োজন।':'A verified Super Admin correction session is required.');return;
     }
     const ref=draft.reference.trim(), tin=draft.tin.trim();
     const payments=storyPayments.filter(payment=>
@@ -442,14 +465,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
        draft.evidence.trim().length<10||draft.evidence.length>2000){
       setFormError(i18n.resolvedLanguage?.startsWith('bn')?'কারণ, প্রত্যাশিত ফলাফল এবং প্রমাণের বিবরণ পূরণ করুন।':'Complete reason, requested outcome and evidence within the supported limits.');return;
     }
+    if(officeCorrectionQueue.role==='SUPER_ADMIN'&&(!typedTarget||!typedCorrection||typedTarget.paymentId!==payments[0].id||!validateTypedOfficeCorrection(typedCorrection))){setFormError(t('typedCorrectionInvalid'));return;}
     setInitiationSubmitting(true);setFormError('');
     try{
       await submitOfficeInitiatedCorrection({
         paymentId:payments[0].id,taxpayerTin:tin,originalReference:ref,
         reason:draft.reason,requestedOutcome:draft.outcome,
         evidenceNote:draft.evidence,idempotencyKey:initiationIdempotencyKey,
+        ...(officeCorrectionQueue.role==='SUPER_ADMIN'&&typedCorrection?{correction:typedCorrection}:{}),
       });
-      setInitiationStatus(i18n.resolvedLanguage?.startsWith('bn')
+      setInitiationStatus(officeCorrectionQueue.role==='SUPER_ADMIN'?t('typedCorrectionQueued'):i18n.resolvedLanguage?.startsWith('bn')
         ?'অনুরোধটি Office SQL-এ সংরক্ষিত হয়েছে। মূল করদাতা ডাটাবেসের যাচাই ও সংশ্লিষ্ট করদাতার নিশ্চিতকরণ অপেক্ষমাণ।'
         :'Office correction queued. Original Taxpayer SQL verification and account claim are pending.');
       setDraftKind(null);setDraftPreview(false);setCorrectionRefreshKey(v=>v+1);
@@ -459,12 +484,17 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   };
   const submitCorrectionDecision=async()=>{
     if(!correctionDecision)return;
+    const inquiry=officeCorrectionQueue.items.find(item=>item.requestId===correctionDecision.requestId);
+    if(!officeCorrectionQueue.enabled||!inquiry?.availableActions.includes(correctionDecision.action)){
+      setCorrectionDecisionError(t('officeCorrectionDecisionFailed'));
+      return;
+    }
     const reason=correctionDecisionReason.trim();
     if(reason.length<5||reason.length>1000){setCorrectionDecisionError(t('officeCorrectionReasonError'));return;}
     setCorrectionDecisionSubmitting(true);setCorrectionDecisionError('');
     try{
       await submitOfficeCorrectionDecision(correctionDecision.requestId,correctionDecision.action,
-        reason,correctionDecision.idempotencyKey);
+        reason,correctionDecision.idempotencyKey,inquiry.caseKind);
       setCorrectionDecision(null);setCorrectionDecisionReason('');setDetails(null);
       setCorrectionRefreshKey(value=>value+1);
     }catch(error){
@@ -499,12 +529,21 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     [previewAccounts],
   );
   const taxpayerAccounts=useMemo(()=>buildTaxpayer360DirectoryRows(
-    previewAccounts,registrationProfiles,storyPayments,accountTinMap,
-    bnPreview?'bn':'en',!storyLoading&&!storyError,
-  ),[previewAccounts,registrationProfiles,storyPayments,accountTinMap,bnPreview,storyLoading,storyError]);
+    previewAccounts,registrationLoading||registrationError?[]:registrationProfiles,
+    storyPayments,accountTinMap,bnPreview?'bn':'en',!storyLoading&&!storyError,
+  ),[previewAccounts,registrationProfiles,registrationLoading,registrationError,storyPayments,accountTinMap,bnPreview,storyLoading,storyError]);
+  const verifiedDirectoryRows=current!=='taxpayer-360'||taxpayerTin||registrationLoading||registrationError?[]:registrationProfiles
+    .filter(profile=>Boolean(resolveVerifiedOfficeLedgerTin(profile.tin,null,profile)))
+    .map(profile=>buildTaxpayer360DirectoryRecord(
+      {tin:profile.tin,accountId:null,verifiedTin:profile.tin},
+      safeOverviewName(profile.profile.taxpayerName??undefined)||t('unknown'),maskOverviewTin(profile.tin),
+      storyPayments,accountTinMap,bnPreview?'bn':'en',!storyLoading&&!storyError));
   const selectedPreview=previewAccounts.find(item=>item.sampleTin===selectedTin);
-  const registrationProfile=registrationProfiles.find(p=>selectedPreview
+  const cachedRegistrationProfile=registrationProfiles.find(p=>selectedPreview
     ?p.accountId===selectedPreview.accountId:p.tin===selectedTin);
+  // Never render a privileged cached identity, ledger binding or correction
+  // history while the source read is pending or the Office session/source failed.
+  const registrationProfile=registrationLoading||registrationError?undefined:cachedRegistrationProfile;
   // Preview identifiers are fictional and cannot scope SQL reads. The ledger
   // accepts only the canonical TIN from a source-verified registration profile
   // bound to this selected preview account (or exact direct TIN selection).
@@ -534,10 +573,12 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     }
   }:null;
   const connectedTaxpayer=taxpayerAccounts.find(p=>p.tin===selectedTin);
+  const referenceTaxpayer=[...demoProfiles,...referenceTaxpayers].find(p=>p.tin===selectedTin);
+  // Registration data is request-scoped; never mutate the shared demo/reference record.
   const taxP=connectedTaxpayer?{
     name:connectedTaxpayer.taxpayer_name,tin:selectedTin,
     nid:'—',phone:'—',zone:'—',circle:'—',type:'—',status:'Not verified'
-  }:[...demoProfiles,...referenceTaxpayers].find(p=>p.tin===selectedTin)??{
+  }:referenceTaxpayer?{...referenceTaxpayer}:{
     name:'—',tin:selectedTin,nid:'—',phone:'—',zone:'—',circle:'—',type:'—',status:'Not verified'
   };
   if(registrationProfile){
@@ -662,36 +703,61 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       __correctionAvailableActions:item.availableActions,
     };
   });
+  const legacyLinkedJourneyCorrections=officeCorrectionQueue.enabled && !storyLoading && !storyError
+    ? linkedTaxpayerCorrections(officeCorrectionQueue.items,storyPayments,selectedTin,'all'):[];
+  const taxpayerCorrectionLinks=new Map(linkedTaxpayerCorrections(
+    legacyLinkedJourneyCorrections.map(item=>item.inquiry),storyPayments,selectedTin,scopeYear,
+  ).map(item=>[item.inquiry.requestId,item.payment]));
+  const scopedParentIds=new Set(taxpayerPaymentsUnfiltered.rows.map(row=>String(row.payment_ref??'')).filter(Boolean));
+  const scopedOrdinaryCases=!storyLoading&&!storyError&&!officeCorrectionError
+    ?linkedScopedTaxpayerCorrections(officeCorrectionQueue,storyPayments,scopedParentIds)
+    :null;
+  const scopedOrdinaryIds=new Set((scopedOrdinaryCases??[])
+    .filter(inquiry=>!inquiry.targetAllocationId||taxpayerCorrectionLinks.has(inquiry.requestId))
+    .map(inquiry=>inquiry.requestId));
+  const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>
+    taxpayerCorrectionLinks.has(String(row.__correctionInquiryId))||scopedOrdinaryIds.has(String(row.__correctionInquiryId)));
+
+  const relatedCasePayment=current==='taxpayer-360'&&selectedCorrectionId
+    ?taxpayerCorrectionLinks.get(selectedCorrectionId):undefined;
+  const relatedPaymentRow=relatedCasePayment
+    ?toStoryTaxpayerPaymentRow(relatedCasePayment,selectedTin,scopeYear):null;
+  const returnCaseRow=details?.returnToCaseId
+    ?taxpayerCorrectionRows.find(row=>row.__correctionInquiryId===details.returnToCaseId):undefined;
   // Never interleave illustrative cases with an operational correction queue.
   const correctionCaseIds=new Set(caseCategories.corrections.map(item=>item.requestId));
   const reportCaseIds=new Set(caseCategories.reports.map(item=>item.requestId));
-  const taxpayerAllScopedParentIds=new Set(
-    taxpayerPaymentsUnfiltered.rows.map(row=>String(row.payment_ref??'')).filter(Boolean),
-  );
-  const scopedTaxpayerCorrections=!storyLoading&&!storyError&&!officeCorrectionError
-    ?linkedScopedTaxpayerCorrections(officeCorrectionQueue,storyPayments,taxpayerAllScopedParentIds)
-    :null;
-  const taxpayerCorrectionIds=new Set((scopedTaxpayerCorrections??[]).map(item=>item.requestId));
-  const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>taxpayerCorrectionIds.has(String(row.__correctionInquiryId)));
-  const pendingInitiationRows:TableRow[]=officeInitiated.filter(item=>!item.sourceConfirmed).map(item=>({
+  const pendingInitiationRows:TableRow[]=officeInitiated.filter(item=>!item.sourceConfirmed||(item.sourceAppliedCorrection&&!correctionCaseIds.has(item.caseId))).map(item=>({
     key:'office-initiation:'+item.caseId,id:'COR-'+item.caseId.slice(0,8).toUpperCase(),
     taxpayer:item.originalReference,reference:item.originalReference,
     reason:item.reason,requested_outcome:item.requestedOutcome,
     evidence:item.evidenceNote,amount:'—',
-    stage:item.deliveryState,status:item.deliveryState==='ACKNOWLEDGED'
+    stage:item.sourceAppliedCorrection?'APPROVED':item.deliveryState,status:item.sourceAppliedCorrection?t('officeCorrectionReviewState.APPROVED',{defaultValue:'Approved'}):item.deliveryState==='ACKNOWLEDGED'
       ?(i18n.resolvedLanguage?.startsWith('bn')?'করদাতার নিশ্চিতকরণের অপেক্ষায়':'Awaiting taxpayer claim')
       :(i18n.resolvedLanguage?.startsWith('bn')?'Taxpayer SQL সিঙ্ক অপেক্ষমাণ':'Taxpayer SQL synchronization pending'),
     source_payment_id:item.sourcePaymentId,
     created_at:item.createdAt,initiated_by_role:item.officerRole,
+    ...(item.sourceAppliedCorrection?{assessment_year:item.sourceAppliedCorrection.assessmentYear,tax_circle:item.sourceAppliedCorrection.circle,tax_head:item.sourceAppliedCorrection.headCode,allocation_id:item.sourceAppliedCorrection.allocationId??'—'}:{}),
   }));
   const correctionReviewRows=[...localRecords.corrections,...pendingInitiationRows,
     ...officeCorrectionRows.filter(row=>correctionCaseIds.has(String(row.__correctionInquiryId)))];
+  const correctionOverviewLines=correctionOverviewFilters&&!storyLoading&&!storyError?overviewLines(storyPayments):null;
+  const scopedCorrectionCases=correctionOverviewLines&&correctionOverviewFilters
+    ? overviewAuthorizedCorrections(officeCorrectionQueue,{
+      lines:correctionOverviewLines,
+      selected:filterOverviewLines(correctionOverviewLines,correctionOverviewFilters),
+      byAllocation:Boolean(correctionOverviewFilters.head||correctionOverviewFilters.year),
+    }):null;
+  const scopedCorrectionIds=scopedCorrectionCases&&new Set(scopedCorrectionCases.map(item=>item.requestId));
+  const visibleCorrectionRows=correctionOverviewFilters
+    ? correctionReviewRows.filter(row=>scopedCorrectionIds?.has(String(row.__correctionInquiryId)))
+    : correctionReviewRows;
   const reportRows=officeCorrectionRows.filter(row=>reportCaseIds.has(String(row.__correctionInquiryId)));
-  const corrRows=correctionQueueTab==='reports'?reportRows:correctionReviewRows;
+  const corrRows=correctionQueueTab==='reports'?reportRows:visibleCorrectionRows;
   const taxpayerCorrectionsProjection=buildTaxpayer360CorrectionProjection({
     taxpayerCorrectionRows,
     inquiries:caseCategories.corrections,
-    officeInitiated:!storyLoading&&!storyError&&scopedTaxpayerCorrections!==null?officeInitiated:[],
+    officeInitiated:scopedOrdinaryCases!==null?officeInitiated:[],
     payments:storyPayments,
     scope:taxpayerIdentityScope,
     accountTinMap,
@@ -701,8 +767,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const taxpayerJourneyEntries=taxpayerPaymentsUnfiltered.rows.map(record=>({
     record,occurredAt:journeySourceById.get(String(record.payment_ref??''))??''
   }));
-  const legacyLinkedJourneyCorrections=officeCorrectionQueue.enabled && !storyLoading && !storyError
-    ? linkedTaxpayerCorrections(officeCorrectionQueue.items,storyPayments,selectedTin,'all'):[];
   const linkedJourneyCorrections=(()=>{
     if(!officeCorrectionQueue.enabled || storyLoading || storyError) return [];
     const byRequestId=new Map(legacyLinkedJourneyCorrections.map(item=>[item.inquiry.requestId,item]));
@@ -712,8 +776,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       const ref=p.details?.receiptReference?.trim();
       if(ref) paymentsByRef.set(ref,[...(paymentsByRef.get(ref)??[]),p]);
     }
-    for(const inquiry of scopedTaxpayerCorrections??[]){
-      if(byRequestId.has(inquiry.requestId)) continue;
+    for(const inquiry of scopedOrdinaryCases??[]){
+      if(!scopedOrdinaryIds.has(inquiry.requestId)||byRequestId.has(inquiry.requestId)) continue;
       const direct=inquiry.sourcePaymentId?paymentsById.get(inquiry.sourcePaymentId):undefined;
       const fallback=direct??paymentsById.get(inquiry.originalReference)??
         ((paymentsByRef.get(inquiry.originalReference)?.length===1)?paymentsByRef.get(inquiry.originalReference)?.[0]:undefined);
@@ -738,13 +802,13 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     correctionsError:officeCorrectionError,
     taxpayerCorrectionRows,
     correctionInquiries:caseCategories.corrections,
-    officeInitiated:!storyLoading&&!storyError&&scopedTaxpayerCorrections!==null?officeInitiated:[],
+    officeInitiated:scopedOrdinaryCases!==null?officeInitiated:[],
     onOpenPayment:record=>view(resolveTaxpayer360TransactionRow(record),t('transactions')),
     onOpenCorrection:record=>view(record,t('correctionsTab')),
   };
   const taxpayerNoticesProjection=buildTaxpayer360NoticesCasesProjection({
     notices:storyLoading||storyError||storyNoticeUnavailable?[]:storyNotices,
-    reportRows:officeCorrectionQueue.enabled&&!officeCorrectionError?reportRows:[],
+    reportRows:officeCorrectionQueue.enabled&&!officeCorrectionError?reportRows.filter(row=>taxpayerCorrectionLinks.has(String(row.__correctionInquiryId))):[],
     reports:caseCategories.reports,
     payments:storyPayments,
     scope:taxpayerIdentityScope,
@@ -811,7 +875,9 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           state:Object.values(overviewFilters).some(Boolean)?{transactionOverviewFilters:overviewFilters}:null,
         });
       }}
-      onViewCorrections={()=>goto('corrections')} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
+      onViewCorrections={()=>navigate('/payments/corrections',{
+        state:Object.values(overviewFilters).some(Boolean)?{correctionOverviewFilters:overviewFilters}:null,
+      })} onRetry={()=>setStoryRefreshKey(value=>value+1)}/>
 
   </>;
   const transactions=()=> <>
@@ -831,27 +897,38 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   </>;
   const taxpayer=()=> !taxpayerTin ? <>
     {toolbar(t('taxpayer360'))}
-    <p className="table-page__desc">{t('taxpayerRegisterScope')}</p>
+    <p className="table-page__desc">{verifiedDirectoryRows.length
+      ?t('taxpayerRegisterVerifiedScope')
+      :t('taxpayerRegisterScope')}</p>
     {storyLoading && <p role="status" className="table-page__desc">{t('loadingTaxpayers')}</p>}
     {storyError && <p role="alert" className="table-page__desc">{storyError}</p>}
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}
     {registrationError&&<p role="alert" className="table-page__desc">{registrationError}</p>}
     {previewLoading&&<p role="status" className="table-page__desc">{bnPreview?'করদাতাদের তালিকা লোড হচ্ছে…':'Loading all 30 Taxpayer accounts…'}</p>}
-    {previewError&&<p role="alert" className="table-page__desc">{previewError}</p>}
+    {previewError&&<div>
+      <p role="alert" className="table-page__desc">{bnPreview?'করদাতাদের তালিকা লোড করা যায়নি।':'Could not load the taxpayer directory.'}</p>
+      <SecondaryButton size="sm" disabled={previewLoading} onClick={()=>setPreviewRefreshKey(value=>value+1)}>
+        {bnPreview?'করদাতাদের তালিকা আবার লোড করুন':'Retry taxpayer directory'}
+      </SecondaryButton>
+    </div>}
     {!previewLoading&&!previewError&&previewAccounts.length!==30&&<p role="alert" className="table-page__desc">{bnPreview?'করদাতা তালিকা অসম্পূর্ণ।':'Taxpayer directory incomplete.'}</p>}
-    <PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={taxpayerAccounts}
+    {(!previewError||verifiedDirectoryRows.length>0)&&<PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={[...verifiedDirectoryRows,...taxpayerAccounts]}
+      search={{value:location.state?.directoryQuery??'',onChange:directoryQuery=>
+        updateDirectory(directoryQuery,{...directoryPosition,page:1})}}
+      position={{value:directoryPosition,onChange:position=>updateDirectory(location.state?.directoryQuery??'',position)}}
       columns={[
         {type:'col',col:{key:'taxpayer_name',label:t('name'),truncate:'normal'}},
-        {type:'col',col:{key:'tin',label:bnPreview?'নমুনা টিআইএন':'Sample TIN',truncate:'normal'}},
+        {type:'col',col:{key:'tin',label:verifiedDirectoryRows.length?t('tin'):(bnPreview?'নমুনা টিআইএন':'Sample TIN'),truncate:'normal'}},
         {type:'col',col:{key:'records',label:t('linkedPaymentRecords'),truncate:'normal'}},
         {type:'col',col:{key:'last_activity',label:t('colDate'),truncate:'normal'}}
       ]} mobileMapping={{primary:'taxpayer_name',identifier:'tin',meta:['records'],date:'last_activity'}}
-      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.tin??'')))}/>
+      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.key??'')),{state:{fromTaxpayerDirectory:true}})}/>}
   </> : <>
     {toolbar(t('taxpayer360'))}
     <p className="table-page__desc">{t('taxpayerDetailScope')}</p>
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}
     {registrationError&&<p role="alert" className="table-page__desc">{registrationError}</p>}
+    {initiationStatus&&<p role="status" className="table-page__desc">{initiationStatus}</p>}
     <div className="payment-module__identity"><h2>{taxP.name}</h2>
       <p>{t('tin')}: {registrationProfile?.tin ? registrationProfile.tin.slice(0,3)+'****' : (bnPreview?'পাওয়া যায়নি':'Not available')} · {taxP.zone} · {taxP.circle}</p>
       {selectedPreview&&<p>{bnPreview?'নমুনা পেমেন্ট রেফারেন্স':'Sample payment reference'}: {selectedTin.slice(0,3)}****</p>}
@@ -991,10 +1068,10 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         {officeCorrectionError&&<p role="alert" className="table-page__desc">{officeCorrectionError}</p>}
         {officeInitiationError&&<p role="alert" className="table-page__desc">{officeInitiationError}</p>}
         {!officeCorrectionLoading&&!officeCorrectionError&&!officeCorrectionQueue.enabled&&<p className="table-page__desc" role="status">{t('officeCorrectionQueueUnavailable')}</p>}
-        {!officeCorrectionLoading&&!officeCorrectionError&&officeCorrectionQueue.enabled&&officeCorrectionQueue.role==='SUPER_ADMIN'&&
+        {!officeCorrectionLoading&&!officeCorrectionError&&officeCorrectionQueue.enabled&&officeCorrectionQueue.role==='SUPER_ADMIN'&&!officeCorrectionQueue.ordinaryCorrectionsRead&&
           <p className="table-page__desc" role="status">{bnPreview?'সংশোধন পর্যালোচনা সারি আপনার বর্তমান ভূমিকার জন্য উপলভ্য নয়।':'Correction review inquiries are unavailable for your current Office review role.'}</p>}
         {(storyLoading||storyError)&&<p className="table-page__desc" role={storyError?'alert':'status'}>{storyError||t('loadingTaxpayers')}</p>}
-        {officeCorrectionQueue.enabled&&officeCorrectionQueue.role!=='SUPER_ADMIN'&&!officeCorrectionError&&!storyLoading&&!storyError&&(
+        {officeCorrectionQueue.enabled&&(officeCorrectionQueue.role!=='SUPER_ADMIN'||officeCorrectionQueue.ordinaryCorrectionsRead)&&!officeCorrectionError&&!storyLoading&&!storyError&&(
           <>
             <p className="table-page__desc">{bnPreview
               ?'শুধু এই করদাতার নির্ভরযোগ্যভাবে সংযুক্ত পেমেন্টের সংশোধন আবেদন দেখানো হচ্ছে।'
@@ -1052,7 +1129,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
               rows={taxpayerNoticesProjection.rows}
               filters={taxpayerNoticesProjection.filters}
               mobileMapping={taxpayerNoticesProjection.mobileMapping}
-              emptyMessage={t('noSampleNotices')}
+              emptyMessage={bnPreview?'এই করদাতার জন্য সংযুক্ত নোটিশ বা মামলা পাওয়া যায়নি।':'No linked notices or cases for this taxpayer.'}
               onOpen={record=>{
                 if(record.__noticeKind==='payment-notice'){
                   const pid=String(record.__noticePaymentId??record.payment_ref??'');
@@ -1087,14 +1164,24 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       <TabBar active={correctionQueueTab}
         onChange={value=>setCorrectionQueueTab(value==='reports'?'reports':'corrections')}
         tabs={[
-          {id:'corrections',label:(i18n.resolvedLanguage?.startsWith('bn')?'সংশোধনের আবেদন':'Correction requests')+' ('+correctionReviewRows.length+')'},
+          {id:'corrections',label:(bnPreview?'সংশোধনের আবেদন':'Correction requests')+' ('+(correctionOverviewFilters&&!scopedCorrectionIds?'—':visibleCorrectionRows.length)+')'},
           {id:'reports',label:(i18n.resolvedLanguage?.startsWith('bn')?'পেমেন্টের প্রতিবেদন':'Payment reports')+' ('+reportRows.length+')'},
         ]}/>
     </div>
+    {correctionOverviewFilters&&correctionQueueTab==='corrections'&&<div className="table-page__actions">
+      <SecondaryButton size="sm" onClick={()=>navigate(location.pathname,{replace:true,state:null})}>
+        {bnPreview?'সব সংশোধন আবেদন দেখুন':'Show all correction requests'}
+      </SecondaryButton>
+    </div>}
+    {correctionOverviewFilters&&correctionQueueTab==='corrections'&&!scopedCorrectionIds&&
+      <p className="table-page__desc" role="status">{storyLoading||officeCorrectionLoading
+        ?(bnPreview?'সংশোধন আবেদন লোড হচ্ছে…':'Loading correction requests…')
+        :(bnPreview?'নির্বাচিত পেমেন্টের সংশোধন আবেদন উপলভ্য নয়।':'Correction requests for the selected payments are unavailable.')}</p>}
     <p className="table-page__desc" role="note">{correctionQueueTab==='reports'
       ?(i18n.resolvedLanguage?.startsWith('bn')
         ?'শুধু করদাতার করা অনাকাঙ্ক্ষিত পেমেন্টের রিপোর্ট। এগুলো যাচাই বা আর্থিক সংশোধনের প্রমাণ নয়।'
         :'Recipient-reported unsolicited payments only. Reports are not proof of verified ownership, settlement or financial correction.')
+      :correctionOverviewFilters?(bnPreview?'ড্যাশবোর্ডে নির্বাচিত পেমেন্টের সংশোধন আবেদন।':'Correction requests for payments selected on the dashboard.')
       :(i18n.resolvedLanguage?.startsWith('bn')
         ?'এখানে শুধু সংযুক্ত সংশোধন আবেদন ও এই সেশনে তৈরি খসড়া দেখানো হচ্ছে। খসড়া SQL বা করদাতা পোর্টালে জমা হয়নি।'
         :'Only connected correction inquiries and drafts from this session are listed. Drafts are not submitted to SQL or the taxpayer portal.')}</p>
@@ -1160,8 +1247,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   return <div className="table-page payment-module" data-testid={`payment-${current}`}>
     {current==='overview'?overview():current==='transactions'?transactions():current==='taxpayer-360'?taxpayer():current==='corrections'?corrections():current==='incidents'?incidents():current==='offline-events'?offline():analytics()}
     <OfficeTransactionDrawer
-      row={isTransactionDetails ? details?.record ?? null : null}
-      source={selectedStoryPayment}
+      row={!contextualDraftOpen && isTransactionDetails && (!details?.returnToCaseId || returnCaseRow) ? details?.record ?? null : null}
+      source={!contextualDraftOpen && (!details?.returnToCaseId || returnCaseRow) ? selectedStoryPayment : null}
       scopeTin={isTransactionDetails && current==='taxpayer-360'
         ? (details?.record.__drawerNoScope===true
             ? undefined
@@ -1177,10 +1264,17 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
               : scopeYear)
         : undefined}
       onClose={closeTransactionDetails}
+      onBackToCase={returnCaseRow?()=>view(returnCaseRow,t(taxpayerTab==='notices'?'notices':'correctionsTab')):undefined}
+      onStartCorrection={correctionPayment&&taxpayerDetailsScope&&contextualTargets.length?()=>openDraft('corrections',{
+        tin:selectedTin,paymentId:correctionPayment.id,year:scopeYear,profileScope:taxpayerDetailsScope,
+      },contextualTargets.length===1?contextualTargets[0]:undefined):undefined}
     />
     <DynamicDetailsDrawer open={details!==null && !isTransactionDetails} onClose={() => setDetails(null)}
       title={details?.title} rowData={!isTransactionDetails ? details?.record ?? null : null}
-      extraFooterActions={selectedCorrectionId&&selectedCorrectionActions.length>0?<div className="flex flex-wrap gap-2">
+      extraFooterActions={selectedCorrectionId&&(relatedPaymentRow||selectedCorrectionActions.length>0)?<div className="flex flex-wrap gap-2">
+        {relatedPaymentRow&&<SecondaryButton size="sm" onClick={()=>setDetails({
+          record:relatedPaymentRow,title:t('transactions'),taxpayerScope:taxpayerDetailsScope,returnToCaseId:selectedCorrectionId,
+        })}>{bnPreview?'সংশ্লিষ্ট পেমেন্ট দেখুন':'View related payment'}</SecondaryButton>}
         {selectedCorrectionActions.map(action=>{
           const startReview=action==='APPROVE'||action==='MAKER_ACKNOWLEDGE'||action==='REVIEWER_VERIFY'||action==='APPROVER_CLOSE';
           const onClick=()=>{setCorrectionDecision({requestId:selectedCorrectionId,action,idempotencyKey:crypto.randomUUID()});setCorrectionDecisionReason('');setCorrectionDecisionError('');};
@@ -1219,16 +1313,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         {correctionDecisionError&&<p className="payment-module__error" role="alert">{correctionDecisionError}</p>}
       </div>
     </AppModal>
-    <AppModal open={draftKind!==null} title={draftKind?t(`new_${draftKind}`):t('newRequest')} onClose={()=>setDraftKind(null)} size="lg" icon={<FilePlus2 size={16}/>} 
+    <AppModal open={draftKind!==null&&(!correctionDraftContext||correctionDraftContext.profileScope===taxpayerDetailsScope)} title={draftKind?t(`new_${draftKind}`):t('newRequest')} onClose={()=>setDraftKind(null)} size="lg" icon={<FilePlus2 size={16}/>}
       footer={<><SecondaryButton size="sm" disabled={initiationSubmitting} onClick={()=>draftPreview?setDraftPreview(false):setDraftKind(null)}>{draftPreview?t('edit'):t('cancel')}</SecondaryButton><PrimaryButton size="sm" disabled={initiationSubmitting} onClick={draftPreview?saveDraft:previewDraft}>{draftPreview?t('addToList'):t('reviewDraft')}</PrimaryButton>
        {draftKind==='corrections'&&draftPreview&&officeCorrectionQueue.enabled&&
-        (officeCorrectionQueue.role==='MAKER'||officeCorrectionQueue.role==='APPROVER')&&
+        (officeCorrectionQueue.role==='SUPER_ADMIN')&&
         <PrimaryButton size="sm" disabled={initiationSubmitting} onClick={()=>void submitInitiatedCorrection()}>
          {i18n.resolvedLanguage?.startsWith('bn')?'SQL-এ সংশোধনের আবেদন পাঠান':'Submit correction to Taxpayer SQL'}
         </PrimaryButton>}</>}>
       <form id="payment-draft-form" onSubmit={e=>{e.preventDefault();draftPreview?saveDraft():previewDraft();}}>
       <div className="payment-module__form" aria-label={t('newRequest')}>
-        <AppSelectField id="payment-draft-tin" searchableAfter={4} label={draftKind==='incidents'?t('claimedTinOptional'):t('tin')} value={draft.tin} onChange={v=>change('tin',v)} required={draftKind!=='incidents'} error={errors.tin} options={[{value:'',label:t('selectTaxpayer')},
+        <AppSelectField id="payment-draft-tin" searchableAfter={4} label={draftKind==='incidents'?t('claimedTinOptional'):t('tin')} value={draft.tin} onChange={v=>change('tin',v)} disabled={Boolean(correctionDraftContext)} required={draftKind!=='incidents'} error={errors.tin} options={[{value:'',label:t('selectTaxpayer')},
           ...[...new Set(storyPayments.flatMap(p=>[p.details?.taxpayerTin,p.details?.payerTin,
            ...(p.details?.allocations??[]).map(a=>a.taxpayerTin)]).filter((v):v is string=>typeof v==='string'&&/^\d{12,13}$/.test(v)))].map(tin=>({value:tin,label:tin})),
           ...referenceTaxpayers.filter(p=>/^\d{12}$/.test(p.tin)).map(p=>({value:p.tin,label:`${p.name} · ${p.tin}`}))]}/>
@@ -1248,11 +1342,23 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           {draft.type==='LIABILITY_REDUCED'&&<AppSelectField id="payment-draft-reduces" label={t('reduces')} value={draft.reduces} onChange={v=>change('reduces',v)} options={['','Tax / demand','Penalty','Interest'].map(v=>({value:v,label:v||t('select')}))}/>}
           <AppTextField id="payment-draft-amount" label={t('amount')} value={draft.amount} onChange={v=>change('amount',v)} error={errors.amount} inputMode="decimal" required/>
         </>}
-        {draftKind!=='incidents'&&<AppTextField id="payment-draft-reference" label={t('reference')} value={draft.reference} onChange={v=>change('reference',v)} error={errors.reference} required/>}
+        {draftKind!=='incidents'&&<AppTextField id="payment-draft-reference" label={t('reference')} value={draft.reference} onChange={v=>change('reference',v)} readOnly={Boolean(correctionDraftContext)} error={errors.reference} required/>}
+        {isDirectCorrection&&<>
+          <AppSelectField id="payment-correction-allocation" label={t('typedCorrectionTarget')} value={typedTargetKey} onChange={chooseTypedTarget} required disabled={draftPreview||initiationSubmitting} options={[{value:'',label:t('select')},...typedTargets.map(target=>({value:target.key,label:[target.allocationId??target.reference,target.currentAY,target.currentHeadCode].filter(Boolean).join(' · ')}))]}/>
+          {typedTarget&&([
+            ['currentAY','proposedAY','typedCurrentAY','typedProposedAY'],
+            ['currentCircle','proposedCircle','typedCurrentCircle','typedProposedCircle'],
+            ['currentHeadCode','proposedHeadCode','typedCurrentHead','typedProposedHead'],
+          ] as const).map(([currentKey,proposedKey,currentLabel,proposedLabel])=><div key={proposedKey} className="payment-module__full">
+            <AppTextField id={'payment-correction-'+currentKey} label={t(currentLabel)} value={typedTarget[currentKey]} onChange={()=>{}} readOnly/>
+            {proposedKey==='proposedCircle'?<AppTextField id={'payment-correction-'+proposedKey} label={t(proposedLabel)} value={typedProposal[proposedKey]} onChange={value=>{setTypedProposal(old=>({...old,[proposedKey]:value}));setDraftPreview(false);setFormError('');}} readOnly={draftPreview||initiationSubmitting} maxLength={120}/>:<AppSelectField id={'payment-correction-'+proposedKey} label={t(proposedLabel)} value={typedProposal[proposedKey]} onChange={value=>{setTypedProposal(old=>({...old,[proposedKey]:value}));setDraftPreview(false);setFormError('');}} disabled={draftPreview||initiationSubmitting} options={officeProposalOptions(typedTarget[currentKey],proposedKey==='proposedAY'?'year':'head',!!i18n.resolvedLanguage?.startsWith('bn'))}/>} 
+          </div>)}
+          <p className="payment-module__note payment-module__full">{t('typedCorrectionHelp')}</p>
+        </>}
         {draftKind==='corrections'&&<AppTextArea id="payment-draft-outcome"
           label={i18n.resolvedLanguage?.startsWith('bn')?'প্রত্যাশিত ফলাফল':'Requested outcome'}
           value={draft.outcome} onChange={v=>change('outcome',v)} error={errors.outcome} required/>}
-        {draftKind==='corrections'&&<p className="payment-module__note payment-module__full">
+        {draftKind==='corrections'&&!isDirectCorrection&&<p className="payment-module__note payment-module__full">
           {i18n.resolvedLanguage?.startsWith('bn')
             ?'SQL-এ পাঠাতে মূল পেমেন্টে থাকা রেফারেন্স ও করদাতার TIN ব্যবহার করুন। অনুমোদন নয়, শুধুই পর্যালোচনার আবেদন।'
             :'SQL submission requires a connected original payment, its reference and taxpayer TIN. It requests review only, not a financial change.'}

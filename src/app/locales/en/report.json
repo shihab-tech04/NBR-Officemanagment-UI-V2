@@ -187,5 +187,44 @@
     "sections": {
       "overview": "User Activity Overview"
     }
+  },
+  "publicIssue": {
+    "title": "Public reports",
+    "region": "Public issue reports",
+    "refresh": "Refresh",
+    "disclaimer": "Submission is not a verified payment or credit. Only authorized Office administrators can access this queue.",
+    "search": "Search reports",
+    "placeholder": "Reference or details",
+    "status": "Status",
+    "all": "All",
+    "loading": "Loading reports…",
+    "empty": "No reports found.",
+    "list": "Report list",
+    "reference": "Reference",
+    "type": "Type",
+    "received": "Received",
+    "details": "Details",
+    "review": "Review",
+    "reviewStatus": "Review status",
+    "note": "Internal review note",
+    "close": "Close",
+    "saving": "Saving…",
+    "save": "Save review",
+    "conflict": "This report changed in another session. Select the report again to review its latest version before saving.",
+    "loadError": "Unable to load reports",
+    "saveError": "Could not save the review",
+    "saved": "Status saved to TaxPay SQL.",
+    "denied": "Verified Office administrator session required.",
+    "statuses": {
+      "received": "Received",
+      "in_review": "In review",
+      "resolved": "Resolved",
+      "closed": "Closed"
+    },
+    "categories": {
+      "payment": "Payment issue",
+      "reference": "Receipt or reference",
+      "security": "Security concern"
+    }
   }
 }

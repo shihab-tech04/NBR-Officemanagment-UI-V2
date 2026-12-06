@@ -1,5 +1,5 @@
-import { installIsolatedOfficeOfficer, isolatedOfficePreviewRows } from './isolated-office-officer';
 import { test, expect } from '@playwright/test';
+import { installIsolatedOfficeOfficer, isolatedOfficePreviewRows } from './isolated-office-officer';
 const pages = ['overview','transactions','taxpayer-360','corrections','incidents','offline-events','analytics'];
 const viewports = [
   {width:1440,height:900}, {width:1280,height:800}, {width:1024,height:768},
@@ -173,6 +173,53 @@ test('mobile transaction cards have an explicit View Details action', async({pag
   await expect(page.getByText('00000000-0000-4000-8000-000000000001').last()).toBeVisible();
 });
 
+test('Taxpayer directory restores a TIN search after viewing a profile',async({page})=>{
+  let available=false;
+  await page.route('**/rest/v1/sim_payment_users?*', route => available
+    ? route.fulfill({ json: isolatedOfficePreviewRows })
+    : route.fulfill({ status: 503, json: { message: 'Preview unavailable' } }));
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto('/payments/taxpayer-360');
+  await expect(page.getByText('Could not load the taxpayer directory.')).toBeVisible();
+  await expect(page.getByRole('region',{name:'Taxpayers'})).toHaveCount(0);
+  available=true;
+  await page.getByRole('button',{name:'Retry taxpayer directory'}).click();
+  const tin='9000000000030';
+  const search=page.getByRole('searchbox',{name:'Search by taxpayer name or TIN'});
+  const directory=page.getByRole('region',{name:'Taxpayers'});
+  await expect(directory.locator('.table-card__count')).toContainText('30 records');
+  const nameSort=directory.getByRole('button',{name:'Sort by Name'});
+  await nameSort.click();
+  await directory.getByRole('button',{name:/next page/i}).click();
+  await expect(directory.getByRole('button',{name:'Page 2',exact:true})).toHaveAttribute('aria-current','page');
+  const secondPage=await directory.locator('tbody tr').first().locator('td').first().innerText();
+  await directory.locator('tbody tr').first().getByRole('button',{name:'View Details'}).click();
+  await page.getByRole('tab',{name:'Ledger'}).click();
+  await page.locator('.breadcrumb-nav').getByRole('link',{name:'Taxpayer 360'}).click();
+  await expect(directory.getByRole('columnheader',{name:'Name'})).toHaveAttribute('aria-sort','ascending');
+  await expect(directory.getByRole('button',{name:'Page 2',exact:true})).toHaveAttribute('aria-current','page');
+  await expect(directory.locator('tbody tr').first().locator('td').first()).toHaveText(secondPage);
+  await page.goForward();
+  await expect(page.getByRole('tab',{name:'Ledger'})).toHaveAttribute('aria-selected','true');
+  await page.goBack();
+  await search.fill(tin);
+  const rows=directory.locator('tbody tr');
+  await expect(rows).toHaveCount(1);
+  await rows.getByRole('button',{name:'View Details'}).click();
+  await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tin+'$'));
+  await page.locator('.breadcrumb-nav').getByRole('link',{name:'Taxpayer 360'}).click();
+  await expect(search).toHaveValue(tin);
+  await expect(rows).toHaveCount(1);
+  await page.goForward();
+  await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tin+'$'));
+  await page.goBack();
+  await expect(search).toHaveValue(tin);
+  await page.setViewportSize({width:390,height:844});
+  await expect(search).toHaveValue(tin);
+  await directory.getByRole('button',{name:'Filter',exact:true}).click();
+  await expect(page.getByRole('combobox',{name:'Sort'})).toBeVisible();
+});
+
 test('Taxpayer 360 table opens full detail with Dashboard default; breadcrumb returns to list; unverified credits are never fabricated', async({page})=>{
   await page.route('**/rest/v1/sim_payment_users?*', route => route.fulfill({ json: isolatedOfficePreviewRows }));
   await page.setViewportSize({width:1280,height:850});
@@ -193,6 +240,22 @@ test('Taxpayer 360 table opens full detail with Dashboard default; breadcrumb re
   await page.locator('.breadcrumb-nav').getByRole('link',{name:'Taxpayer 360'}).click();
   await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360$'));
 });
+
+test('Taxpayer profile closes the prior transaction detail when its TIN changes',async({page})=>{
+  await page.setViewportSize({width:1280,height:850});
+  await page.goto('/payments/taxpayer-360/1111111111111');
+  await page.getByRole('tab',{name:'Payments',exact:true}).click();
+  await page.locator('.payment-module__table-card tbody tr').first().getByRole('button',{name:'View Details'}).click();
+  const priorReference=page.getByText(submittedPayments[0].id,{exact:true}).last();
+  await expect(priorReference).toBeVisible();
+  await page.evaluate(()=>{
+    window.history.pushState({},'','/payments/taxpayer-360/2222222222222');
+    window.dispatchEvent(new PopStateEvent('popstate'));
+  });
+  await expect(page).toHaveURL(/\/payments\/taxpayer-360\/2222222222222$/);
+  await expect(priorReference).toHaveCount(0);
+});
+
 // Payment-specific acceptance: rendered compact filters, translated column
 // headings and meaningful sort values, checked against actual DOM geometry.
 for(const width of [1704,1440,1280]) {
@@ -733,4 +796,110 @@ test('reference Overview mobile activity retains both date and full amount',asyn
   await expect(card.locator('.mobile-table-card__date')).toBeVisible();
   await expect(card.getByRole('button',{name:'View Details'})).toBeVisible();
   expect(await page.evaluate(()=>document.documentElement.scrollWidth-innerWidth)).toBeLessThanOrEqual(2);
+});
+
+
+test('Office taxpayer registration UI clears identity on account switch and refreshes after source-side change',async({page})=>{
+ test.setTimeout(90_000);
+ const uidA='70000000-0000-4000-8000-000000000011';
+ const uidB='70000000-0000-4000-8000-000000000012';
+ const tinA='577935451798',tinB='123456789012';
+ const tokenB='eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.'+
+   Buffer.from(JSON.stringify({sub:uidB,aud:'authenticated',role:'authenticated',exp:4102444800})).toString('base64url')+
+   '.synthetic-browser-acceptance';
+ const identityFromBearer=(authorization:string|undefined)=>{
+   const token=(authorization??'').replace(/^Bearer\s+/,'');
+   try{return JSON.parse(Buffer.from(token.split('.')[1]??'','base64url').toString()).sub as string;}
+   catch{return '';}
+ };
+ const profile=(owner:string,name:string,revision:number)=>{
+   const keys=['tin','taxpayerName','taxpayerStatus','tinType','tinSubtype','registeredOn','userType',
+     'localTaxpayer','previousTin','taxesCircle','taxesZone','taxesRange','district','country',
+     'registeredAddress','currentAddress','mobileNumber','emailAddress','certificateIssuedOn',
+     'certificateLastUpdatedOn','issuingOfficer','taxOfficeAddress','taxOfficePhone','lastLoginAt'];
+   const fields=Object.fromEntries(keys.map(key=>[key,null])) as Record<string,string|null>;
+   const tin=owner===uidA?tinA:tinB;
+   Object.assign(fields,{
+     tin,taxpayerName:name,taxpayerStatus:'Active',tinType:'Individual',
+     taxesCircle:'Circle 1',taxesZone:'Zone 1',source:owner===uidA?'NBR_TIN':'SYNTHETIC',
+     sourceUpdatedAt:revision===1?'2026-12-05T10:00:00Z':'2026-12-05T11:00:00Z'
+   });
+   return {accountId:owner===uidA?'user1':'user2',tin,revision,
+     updatedAt:revision===1?'2026-12-05T10:00:00Z':'2026-12-05T11:00:00Z',profile:fields};
+ };
+ let holdB=true;
+ let releaseB!:()=>void;
+ const bResponseGate=new Promise<void>(resolve=>{releaseB=resolve;});
+ let bName='Taxpayer B verified profile';
+ let bRevision=1;
+ await page.route('**/auth/v1/user',async route=>{
+   const id=identityFromBearer(route.request().headers().authorization);
+   if(id!==uidA&&id!==uidB)return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({message:'Invalid isolated Office session'})});
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+     id,sub:id,aud:'authenticated',role:'authenticated',
+     email:id===uidA?'officer-a@example.invalid':'officer-b@example.invalid',
+     email_confirmed_at:'2026-12-01T00:00:00Z',is_anonymous:false
+   })});
+ });
+ await page.route('**/auth/v1/logout',route=>route.fulfill({status:204,body:''}));
+ await page.route('**/functions/v1/taxpay-office-registration-profiles',async route=>{
+   const request=route.request();
+   const actor=identityFromBearer(request.headers().authorization);
+   if(actor!==uidA&&actor!==uidB)return route.fulfill({status:401,contentType:'application/json',body:JSON.stringify({error:'verified Office session required'})});
+   if(actor===uidB&&holdB)await bResponseGate;
+   const sourceProject=new URL(request.url()).hostname.startsWith('eyqhoavnitkrajvyqvxn.')?'original':'v2';
+   const name=actor===uidA?'Taxpayer A verified profile':bName;
+   const row=profile(actor,name,actor===uidA?1:bRevision);
+   return route.fulfill({status:200,contentType:'application/json',body:JSON.stringify({
+     success:true,sourceProject,profiles:[row]
+   })});
+ });
+ await page.setViewportSize({width:1280,height:800});
+ await page.goto('/payments/taxpayer-360');
+ const verifiedRow=page.getByRole('row').filter({hasText:'Taxpayer A verified profile'});
+ await expect(verifiedRow).toContainText('577******798');
+ await expect(verifiedRow).not.toContainText(tinA);
+ await verifiedRow.getByRole('button',{name:'View Details'}).click();
+ await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/'+tinA+'$'));
+ const heading=page.locator('.payment-module__identity h2');
+ await expect(heading).toHaveText('Taxpayer A verified profile',{timeout:20000});
+
+ const waitForB=page.waitForRequest(request=>
+   request.url().includes('/functions/v1/taxpay-office-registration-profiles')&&
+   request.headers().authorization==='Bearer '+tokenB);
+ const switched=await page.evaluate(async({access,refresh,uid})=>{
+   const {getOfficeCmsAuthClient}=await import('/src/app/services/officeCmsBridge.ts');
+   const result=await getOfficeCmsAuthClient().auth.setSession({access_token:access,refresh_token:refresh});
+   return {error:result.error?.message??null,id:result.data.session?.user.id??uid};
+ },{access:tokenB,refresh:'isolated-browser-refresh-b',uid:uidB});
+ expect(switched.error).toBeNull();
+ expect(switched.id).toBe(uidB);
+ await waitForB;
+ await expect(page.getByText('Loading taxpayer profiles…')).toBeVisible();
+ await expect(heading).not.toHaveText('Taxpayer A verified profile');
+ // Keep the record selection aligned with the new session's selected TIN;
+ // stale A must stay cleared while the B profile request remains in flight.
+ await page.evaluate(tin=>{
+   const nextPath='/payments/taxpayer-360/'+encodeURIComponent(String(tin));
+   window.history.pushState({},'',nextPath);
+   window.dispatchEvent(new PopStateEvent('popstate'));
+ },tinB);
+ expect(page.url()).toContain('/payments/taxpayer-360/'+tinB);
+ await expect(heading).toHaveText('—');
+ holdB=false;
+ releaseB();
+ await expect(heading).toHaveText('Taxpayer B verified profile',{timeout:20000});
+
+ // Focus refresh picks up a source-side registration update instead of retaining stale data.
+ bName='Taxpayer B updated from another device';
+ bRevision=2;
+ await page.evaluate(()=>window.dispatchEvent(new Event('focus')));
+ await expect(heading).toHaveText('Taxpayer B updated from another device',{timeout:20000});
+
+ await page.evaluate(async()=>{
+   const {getOfficeCmsAuthClient}=await import('/src/app/services/officeCmsBridge.ts');
+   await getOfficeCmsAuthClient().auth.signOut({scope:'local'});
+ });
+ await expect(page.getByText('Sign in to Office to view taxpayer profiles.')).toBeVisible({timeout:10000});
+ await expect(heading).not.toHaveText('Taxpayer B updated from another device');
 });

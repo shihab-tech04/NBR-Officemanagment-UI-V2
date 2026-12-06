@@ -1,6 +1,7 @@
 import type { StoryPayment } from './story1OfficeApi';
 import type { OfficeCorrectionInquiry } from './correctionReviewApi';
 import { toStoryTaxpayerPaymentRow } from './story1PaymentPresentation';
+import { getOfficePaymentItems } from './officeTransactionDetails';
 
 export type LinkedTaxpayerCorrection={
   inquiry:OfficeCorrectionInquiry;
@@ -54,10 +55,30 @@ export function linkedTaxpayerCorrections(
       payment=[...all.values()][0];
     }
     if(!payment)continue;
-    const own=toStoryTaxpayerPaymentRow(payment,tin,assessmentYear);
-    if(!own)continue;
+    const target=inquiry.targetAllocationId;
+    let taxpayerName:string;
+    if(target||inquiry.caseKind==='UNSOLICITED_PAYMENT_REPORT'){
+      // Membership of a combined parent does not establish ownership of the
+      // allocation under review. Reports never use the legacy receipt link.
+      if(!parentId||!target)continue;
+      const allocations=payment.details?.allocations??[];
+      const items=getOfficePaymentItems(payment);
+      if(items.length!==allocations.length)continue;
+      const matching=allocations.flatMap((allocation,index)=>allocation.allocationId===target?[index]:[]);
+      if(matching.length!==1)continue;
+      const index=matching[0],allocation=allocations[index],item=items[index];
+      const snapshot=payment.details?.receiptSnapshot?.allocationItems;
+      if(item?.taxpayerTin!==tin||allocation.taxpayerTin!==tin||
+        (snapshot&&snapshot[index]?.allocationId!==target)||
+        (assessmentYear!=='all'&&item.assessmentYear.replace('–','-')!==assessmentYear))continue;
+      taxpayerName=item.taxpayer;
+    }else{
+      const own=toStoryTaxpayerPaymentRow(payment,tin,assessmentYear);
+      if(!own)continue;
+      taxpayerName=own.taxpayer_name;
+    }
     seen.add(inquiry.requestId);
-    linked.push({inquiry,payment,taxpayerName:own.taxpayer_name});
+    linked.push({inquiry,payment,taxpayerName});
   }
   return linked.sort((a,b)=>
     (Date.parse(b.inquiry.createdAt)||0)-(Date.parse(a.inquiry.createdAt)||0)||

@@ -180,10 +180,38 @@ export function overviewProfile(all:readonly OverviewLine[],selected:readonly Ov
   return [complete(['Own tax','Facilitated tax','Mixed'],count(responsibility)),complete(['Signed-in','Walk-in'],count(access)),complete(['Single payment','Combined payment'],count(structure))];
 }
 
-/** The direct Super Admin endpoint is report-only. An empty correction partition
- * of that response does not establish a zero correction count. Do not widen
- * the caller's queue or use privileged reporting data in the UI. */
-export function overviewAuthorizedCorrections(queue:OfficeCorrectionQueue):OfficeCorrectionInquiry[]|null{
-  if(!queue.enabled||!queue.role||queue.role==='SUPER_ADMIN')return null;
-  return partitionOfficeCorrectionCases(queue.items).corrections;
+/** A direct Super Admin response can prove zero ordinary corrections only
+ * after its ordinary correction lane was read and validated. */
+export function overviewAuthorizedCorrections(
+  queue:OfficeCorrectionQueue,
+  scope?:{lines:readonly OverviewLine[];selected:readonly OverviewLine[];byAllocation:boolean},
+):OfficeCorrectionInquiry[]|null{
+  if(!queue.enabled||!queue.role||(queue.role==='SUPER_ADMIN'&&!queue.ordinaryCorrectionsRead))return null;
+  const corrections=partitionOfficeCorrectionCases(queue.items).corrections;
+  if(!scope)return corrections;
+  const selectedByParent=new Map<string,OverviewLine[]>();
+  for(const line of scope.selected){
+    const selected=selectedByParent.get(line.parent.id)??[];
+    selected.push(line);
+    selectedByParent.set(line.parent.id,selected);
+  }
+  if(!scope.byAllocation)return corrections.filter(item=>item.sourcePaymentId!==null&&selectedByParent.has(item.sourcePaymentId));
+
+  const lineCounts=new Map<string,number>();
+  for(const line of scope.lines)lineCounts.set(line.parent.id,(lineCounts.get(line.parent.id)??0)+1);
+  return corrections.filter(item=>{
+    const selected=item.sourcePaymentId===null?undefined:selectedByParent.get(item.sourcePaymentId);
+    if(!selected?.length||item.sourcePaymentKind!=='TAXPAY_STORY_PAYMENT')return false;
+    const parent=selected[0].parent;
+    const lineCount=lineCounts.get(parent.id);
+    // A legacy parent-only case can be attributed when the complete parent is in scope.
+    if(!item.targetAllocationId)return selected.length===lineCount;
+    const allocations=parent.details?.allocations;
+    if(!allocations||allocations.length!==lineCount)return false;
+    const matching=allocations.flatMap((allocation,index)=>allocation.allocationId===item.targetAllocationId?[index]:[]);
+    if(matching.length!==1)return false;
+    const index=matching[0];
+    const snapshot=parent.details?.receiptSnapshot?.allocationItems;
+    return (!snapshot||snapshot[index]?.allocationId===item.targetAllocationId)&&selected.some(line=>line.allocation&&line.index===index);
+  });
 }

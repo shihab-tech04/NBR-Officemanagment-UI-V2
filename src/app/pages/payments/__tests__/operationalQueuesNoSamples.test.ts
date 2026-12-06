@@ -10,7 +10,8 @@ describe('Office operational queues never present illustrative fixtures as finan
     expect(office).toContain('const correctionReviewRows=[...localRecords.corrections,');
     expect(office).toContain('officeCorrectionRows.filter(row=>correctionCaseIds.has(String(row.__correctionInquiryId)))');
     expect(office).toContain('const reportRows=officeCorrectionRows.filter(row=>reportCaseIds.has(String(row.__correctionInquiryId)));');
-    expect(office).toContain("const corrRows=correctionQueueTab==='reports'?reportRows:correctionReviewRows;");
+    expect(office).toContain("const corrRows=correctionQueueTab==='reports'?reportRows:visibleCorrectionRows;");
+    expect(office).toContain('correctionReviewRows.filter(row=>scopedCorrectionIds?.has(String(row.__correctionInquiryId)))');
     expect(office).not.toContain('referenceCorrections.map(');
     expect(office).not.toContain('Decided (illustrative)');
   });

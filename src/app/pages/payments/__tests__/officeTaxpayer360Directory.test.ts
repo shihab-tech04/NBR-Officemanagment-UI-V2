@@ -1,7 +1,7 @@
 import {describe,it,expect} from 'vitest';
 import type {StoryPayment} from '../story1OfficeApi';
 import type {OfficePreviewTaxpayer,TaxpayerRegistrationProfile} from '../officeTaxpayerRegistrationProfiles';
-import {buildTaxpayer360DirectoryRows} from '../officeTaxpayer360Directory';
+import {buildTaxpayer360DirectoryRows,buildTaxpayer360DirectoryRecord} from '../officeTaxpayer360Directory';
 import {buildTaxpayer360PaymentProjection} from '../officeTaxpayer360Tables';
 import {taxpayerScopedLines} from '../officeTaxpayerDashboardModel';
 import {overviewParents,sumOverview} from '../officePaymentReferenceModel';
@@ -52,5 +52,23 @@ describe('Taxpayer 360 directory reconciles to authorized detail rows',()=>{
   expect(rows[0].last_activity).toContain('04 Dec 2026');
   expect(rows[0].last_activity).toContain('02:00');
   expect(rows[1].last_activity).toBe(rows[0].last_activity);
+ });
+});
+
+describe('Directory reconciliation with verified direct routes and sorting',()=>{
+ it('keeps the masked display TIN and exact direct detail parent count',()=>{
+  const scope={tin:canonical,accountId:null,verifiedTin:canonical};
+  const row=buildTaxpayer360DirectoryRecord(scope,'Verified account','123****',payments,map,'en',true);
+  const detail=buildTaxpayer360PaymentProjection(payments,scope,map,'en');
+  expect(row.key).toBe(canonical);
+  expect(row.tin).toBe('123****');
+  expect(row.records).toBe(detail.rows.length);
+  expect(row.records).toBe(3);
+  expect(row.sort_date).toBe(Date.parse('2026-12-03T20:00:00Z'));
+ });
+ it('retains numeric sort dates on preview rows and clears dates on unavailable reads',()=>{
+  const rows=buildTaxpayer360DirectoryRows(previews,[verified],payments,map,'en',true);
+  expect(rows.map(r=>r.sort_date)).toEqual([Date.parse('2026-12-03T20:00:00Z'),Date.parse('2026-12-03T20:00:00Z'),null]);
+  expect(buildTaxpayer360DirectoryRows(previews,[verified],payments,map,'en',false).every(r=>r.sort_date===null)).toBe(true);
  });
 });

@@ -227,7 +227,7 @@ const makeQueue = (role: OfficeCorrectionQueue['role'] = 'MAKER'): OfficeCorrect
       sourceEventType: 'CORRECTION_SUBMITTED',
       sourcePaymentId: PAY_COMBINED_ID,
       sourcePaymentKind: 'TAXPAY_STORY_PAYMENT',
-      targetAllocationId: null,
+      targetAllocationId: 'alloc-1',
       originalReference: 'RCPT-002',
       caseKind: 'UNSOLICITED_PAYMENT_REPORT',
       reason: 'Recipient did not authorize allocation',

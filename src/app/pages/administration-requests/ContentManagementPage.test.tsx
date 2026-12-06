@@ -713,7 +713,7 @@ describe('verified TaxPay banner CMS', () => {
     expect(deps.bridge.mock.calls.filter(([action])=>action==='publish-banner')).toHaveLength(0);
   });
 
-  it('supports ARIA tabpanel semantics and arrow-key tab switching between Banner and Site Logo', async () => {
+  it('supports keyboard tab switching and preserves the authorized reports tab', async () => {
     const { client } = makeClient(true);
     const baseFrom = client.from;
     client.from = vi.fn((table: string) => {
@@ -746,7 +746,13 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', logoTab.id);
     expect(await screen.findByRole('heading', { name: 'Public footer' })).toBeInTheDocument();
 
-    await user.keyboard('{ArrowLeft}');
+    const reportsTab = await screen.findByRole('tab', { name: /public.*reports/i });
+    await user.keyboard('{ArrowRight}');
+    expect(reportsTab).toHaveFocus();
+    expect(reportsTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', reportsTab.id);
+
+    await user.keyboard('{ArrowRight}');
     expect(bannerTab).toHaveAttribute('aria-selected', 'true');
     expect(screen.getByRole('region', { name: 'Banner list' })).toBeInTheDocument();
   });

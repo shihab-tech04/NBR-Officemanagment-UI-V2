@@ -215,6 +215,19 @@ let mockRegistrations: TaxpayerRegistrationProfile[] = [
   makeProfile('user2', TIN_B, 'Taxpayer B'),
 ];
 
+vi.mock('../../../services/officeCmsBridge', async importOriginal => {
+  const actual = await importOriginal<typeof import('../../../services/officeCmsBridge')>();
+  return {
+    ...actual,
+    getOfficeCmsAuthClient: () => ({
+      auth: { onAuthStateChange: (listener: (event: string, session: unknown) => void) => {
+        listener('INITIAL_SESSION', { user: { id: 'office-test-account' } });
+        return { data: { subscription: { unsubscribe() {} } } };
+      } },
+    }),
+  };
+});
+
 vi.mock('../story1OfficeApi', async importOriginal => {
   const actual = await importOriginal<typeof import('../story1OfficeApi')>();
   return {
@@ -502,7 +515,7 @@ describe('Taxpayer 360 Phase 02: Payments & Consolidated Beneficiaries', () => {
 
     fireEvent.click(screen.getByRole('tab', { name: 'সুবিধাভোগী' }));
     const benContainer = await screen.findByTestId('office-taxpayer-beneficiary-scope');
-    expect(benContainer.querySelectorAll('.mobile-table-card')).toHaveLength(2);
+    await waitFor(() => expect(benContainer.querySelectorAll('.mobile-table-card')).toHaveLength(2));
     expect(benContainer.textContent).toContain('অপ্রাপ্য (ব্যক্তিগত)');
 
     // Regression check original Payments Overview & Transactions

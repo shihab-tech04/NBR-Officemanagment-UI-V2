@@ -5,12 +5,14 @@ const ENDPOINT='https://ihbtabrvmyiwikqqbhrf.supabase.co/functions/v1/demo-story
 export type GiftTaxDetails = {donor:{tin:string;name:string};donee:{tin:string;name:string;tag:string;relationship:string|null;otherLabel:string|null};giftAmountMinor:number;estimatedTaxMinor:number;giftDate:string;description:string;remarks:string};
 export type StoryPayment = {
   id:string;service:string;amountMinor:number;status:string;createdAt:string;certificateReference?:string;
+  /** Server readback only; validate against the original allocation before use. */
+  correctionAttributions?:unknown;
   details?:{
     payerId?:string;payerName?:string;payerTin?:string;taxpayerName?:string;taxpayerTin?:string;assessmentYear?:string;
     taxZone?:string;taxCircle?:string;receiptReference?:string;
     paymentChannel?:string;paymentMethod?:string;
     lines?:Array<{beneficiary?:string;amountMinor?:number;category?:string;assessmentYear?:string;authorizationId?:string;headId?:number;economicCode?:string;headNameEn?:string;serviceCode?:string;isWithholding?:boolean;totalAmount?:number;[key:string]:unknown}>;
-    allocations?:Array<{taxpayerTin?:string;taxpayerName?:string;headId?:number;amountMinor?:number;assessmentYear?:string;serviceCode?:string;isWithholding?:boolean}>;
+    allocations?:Array<{allocationId?:string;taxpayerTin?:string;taxpayerName?:string;headId?:number;amountMinor?:number;assessmentYear?:string;serviceCode?:string;isWithholding?:boolean}>;
     batchId?:string;batchItemId?:string;batchItemIndex?:number;batchItemCount?:number;
     receiptMobile?:string;noticeReference?:string;
     payerMode?:string;incomeTaxType?:string;travelRoute?:string;travelMode?:string;departurePort?:string;destination?:string;economicCode?:string;
@@ -61,13 +63,14 @@ export async function getStoryPayments():Promise<StoryPayment[]> {
   // Follow the SQL-reported total instead of silently dropping records after
   // page 100. A bounded maximum protects browsers from erroneous API totals.
   const maxPages=2000;
-  let total=0;
+  let total:number|null=null;
   for(let page=1;page<=maxPages;page++){
     const result=await get<{items:StoryPayment[];total:number;page:number}>('/payments?page='+page+'&perPage='+pageSize);
     if(!Array.isArray(result.items)||!Number.isSafeInteger(result.total)||result.total<0||
        result.page!==page||result.items.length>pageSize)
       throw Error('Invalid transaction page');
-    total=Math.max(total,result.total);
+    if(total!==null&&total!==result.total)throw Error('Payment history changed during pagination; retry');
+    total=result.total;
     for(const payment of result.items) {
       if(!payment||typeof payment.id!=='string'||!payment.id)throw Error('Invalid payment identity');
       const prior=records.get(payment.id);
@@ -86,7 +89,8 @@ export async function getStoryPayments():Promise<StoryPayment[]> {
     }
     // Offset pages can change while new payments are arriving: never
     // represent missing or duplicated pages as a complete history.
-    if(records.size>=total)return [...records.values()].filter(p=>!knownLegacyBrowserTest(p));
+    if(records.size>total)throw Error('Payment history changed during pagination; retry');
+    if(records.size===total)return [...records.values()].filter(p=>!knownLegacyBrowserTest(p));
     if(result.items.length===0||page>=Math.ceil(total/pageSize)+2)
       throw Error('Payment history changed during pagination; retry');
   }

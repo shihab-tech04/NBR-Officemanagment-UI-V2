@@ -116,9 +116,21 @@ try{
     if(ids.length!==banners.length||new Set(ids).size!==banners.length)
       throw Error('Unexpected live carousel IDs at '+width+'px');
     const observed=[];
-    const frame=slider.getByRole('region',{name:'Tax payment service banners'});
-    for(let index=0;index<ids.length;index++){
-      await slider.getByRole('button',{name:'Go to slide '+(index+1),exact:true}).click();
+    const frame=slider.getByRole('region',{
+      name:/^(Tax payment service banners|কর পরিশোধের সেবা ব্যানার)$/,
+    });
+    const desktop=width===1280;
+    const activeId=await frame.getAttribute('data-banner-id');
+    const start=desktop?0:ids.indexOf(activeId);
+    if(start<0)throw Error('Current mobile banner is missing from the published carousel');
+    for(let step=0;step<ids.length;step++){
+      const index=(start+step)%ids.length;
+      if(desktop){
+        const slideName=new RegExp(`^(Go to slide |স্লাইড )${index+1}$`);
+        await slider.getByRole('button',{name:slideName}).click();
+      }else if(step>0){
+        await frame.press('ArrowRight');
+      }
       const layer=layers.nth(index);
       await layer.locator('img').waitFor({state:'visible',timeout:15000});
       await page.waitForFunction(({id})=>{

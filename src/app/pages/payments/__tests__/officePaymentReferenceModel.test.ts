@@ -114,5 +114,30 @@ describe('Overview correction queue scope',()=>{
      expect(overviewAuthorizedCorrections({enabled:true,role,items:[]})).toEqual([]);
      expect(overviewAuthorizedCorrections({enabled:true,role,items:[correction,report]})).toEqual([correction]);
    }
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',ordinaryCorrectionsRead:true,items:[report]})).toEqual([]);
+   expect(overviewAuthorizedCorrections({enabled:true,role:'SUPER_ADMIN',ordinaryCorrectionsRead:true,items:[report,correction]})).toEqual([correction]);
+   const mixed={enabled:true,role:'SUPER_ADMIN' as const,ordinaryCorrectionsRead:true as const,
+     items:[report,correction,{...correction,requestId:'c2',sourcePaymentId:'b'}]};
+   const lines=overviewLines([p]);
+   expect(overviewAuthorizedCorrections(mixed,{lines,selected:lines,byAllocation:false})).toEqual([correction]);
+   expect(overviewAuthorizedCorrections(mixed,{lines,selected:[],byAllocation:false})).toEqual([]);
+ });
+ it('keeps a combined payment correction in the target allocation year and head only',()=>{
+   const payment={...p,details:{...p.details,lines:[{headId:125,headNameEn:'Tax with return',economicCode:'74'},{headId:122,headNameEn:'Advance tax'}],
+     allocations:[
+       {allocationId:'alloc-a',taxpayerTin:'123456789012',headId:125,assessmentYear:'2026-27',amountMinor:1000},
+       {allocationId:'alloc-b',taxpayerTin:'234567890123',headId:122,assessmentYear:'2025-26',amountMinor:2000},
+     ]}};
+   const lines=overviewLines([payment]);
+   expect(lines).toHaveLength(2);
+   const target={...correction,targetAllocationId:'alloc-b'};
+   const legacy={...correction,requestId:'legacy'};
+   const missing={...correction,requestId:'missing',targetAllocationId:'missing'};
+   const queue={enabled:true,role:'SUPER_ADMIN' as const,ordinaryCorrectionsRead:true as const,items:[target,legacy,missing,report]};
+   const inYear=(year:string)=>overviewAuthorizedCorrections(queue,{lines,selected:filterOverviewLines(lines,{...emptyOverviewFilters,year}),byAllocation:true});
+   expect(inYear('2026-27')).toEqual([]);
+   expect(inYear('2025-26')).toEqual([target]);
+   expect(overviewAuthorizedCorrections(queue,{lines,selected:lines.filter(line=>line.index===0),byAllocation:true})).toEqual([]);
+   expect(overviewAuthorizedCorrections(queue,{lines,selected:lines,byAllocation:true})).toEqual([target,legacy]);
  });
 });

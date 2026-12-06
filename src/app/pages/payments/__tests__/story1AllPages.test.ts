@@ -99,6 +99,25 @@ describe('Office SQL historical/new payment pagination',()=>{
     }
   });
 
+  it('rejects a payment snapshot if the distinct rows exceed the reported total', async()=>{
+    const payment={id:'payment-1',service:'OTHER_TAX_PAYMENT',status:'SIMULATED_SUCCESS',amountMinor:1000,createdAt:'2026-11-02T06:00:00Z'};
+    const fetchMock=vi.fn(async()=>({ok:true,json:async()=>({success:true,data:{items:[payment],total:0,page:1}})}));
+    vi.stubGlobal('fetch',fetchMock);
+    await expect(getStoryPayments()).rejects.toThrow('Payment history changed during pagination; retry');
+  });
+
+  it.each([100,102])('rejects a payment snapshot if the SQL total changes to %i on page two', async(secondTotal)=>{
+    const payment=(id:number)=>({id:'payment-'+id,service:'OTHER_TAX_PAYMENT',status:'SIMULATED_SUCCESS',amountMinor:1000,createdAt:'2026-11-02T06:00:00Z'});
+    const fetchMock=vi.fn(async(url:string)=>{
+      const page=Number(new URL(url).searchParams.get('page'));
+      const items=page===1?Array.from({length:100},(_,i)=>payment(i)):[payment(100)];
+      return {ok:true,json:async()=>({success:true,data:{items,total:page===1?101:secondTotal,page}})};
+    });
+    vi.stubGlobal('fetch',fetchMock);
+    await expect(getStoryPayments()).rejects.toThrow('Payment history changed during pagination; retry');
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
   it('rejects missing SQL pages instead of reporting an incomplete payment history as complete',async()=>{
     const fetchMock=vi.fn(async(url:string)=>{
       const page=Number(new URL(url).searchParams.get('page'));

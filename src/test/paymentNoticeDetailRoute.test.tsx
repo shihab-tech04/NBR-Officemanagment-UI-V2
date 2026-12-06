@@ -2,7 +2,7 @@ import { Suspense } from "react";
 import { render, screen, within } from "@testing-library/react";
 import { Provider } from "react-redux";
 import { createMemoryRouter, RouterProvider } from "react-router";
-import { describe, expect, it, vi } from "vitest";
+import { beforeAll, describe, expect, it, vi } from "vitest";
 import "../app/i18n/config";
 import { PaymentRoute } from "../app/routes";
 import { store } from "../app/store";
@@ -21,6 +21,10 @@ vi.mock("../app/pages/payments/story1OfficeApi", () => ({
 }));
 
 describe("Office payment notice detail route", () => {
+  beforeAll(async () => {
+    await import("../app/pages/payments/PaymentModulePage");
+  });
+
   it("opens the matching payment record at the exact notification URL", async () => {
     const path = `/payments/transactions/record/${paymentId}`;
     const router = createMemoryRouter(
