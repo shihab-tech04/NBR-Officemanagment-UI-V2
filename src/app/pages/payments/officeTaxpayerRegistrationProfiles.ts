@@ -35,20 +35,20 @@ function check(value:unknown):TaxpayerRegistrationProfile{
    throw Error('Incomplete taxpayer registration record');
  return row as unknown as TaxpayerRegistrationProfile;
 }
-async function token():Promise<string>{
+async function verifiedSession():Promise<{access:string;ownerUid:string}>{
  const client=isSharedAuditMode()?getAuditSqlClient():getOfficeCmsAuthClient();
  const {data,error}=await client.auth.getUser();
  if(error||!data.user||data.user.is_anonymous)throw Error('Sign in to Office to view taxpayer profiles.');
  const {data:session,error:sessionError}=await client.auth.getSession();
  if(sessionError||session.session?.user.id!==data.user.id||!session.session.access_token)
    throw Error('Office session changed. Sign in again.');
- return session.session.access_token;
+ return {access:session.session.access_token,ownerUid:data.user.id};
 }
 /** The Office UI never copies taxpayer profile data to its own database. */
 export async function getOfficeTaxpayerRegistrations():Promise<TaxpayerRegistrationProfile[]>{
- const access=await token();
+ const initial=await verifiedSession();
  const response=await fetch(ENDPOINT,{cache:'no-store',headers:{
-   Authorization:'Bearer '+access,apikey:PUBLISHABLE_KEY,Accept:'application/json'
+   Authorization:'Bearer '+initial.access,apikey:PUBLISHABLE_KEY,Accept:'application/json'
  }});
  const body=await response.json().catch(()=>null) as {success?:boolean;profiles?:unknown[]}|null;
  if(!response.ok||body?.success!==true||!Array.isArray(body.profiles))
@@ -57,6 +57,10 @@ export async function getOfficeTaxpayerRegistrations():Promise<TaxpayerRegistrat
  if(new Set(profiles.map(row=>row.accountId)).size!==profiles.length ||
     new Set(profiles.map(row=>row.tin)).size!==profiles.length)
    throw Error('Taxpayer registration identity conflict');
+ // Do not expose the completed privileged read to a different or signed-out Office session.
+ // Token rotation for the same authenticated owner is allowed.
+ const current=await verifiedSession();
+ if(current.ownerUid!==initial.ownerUid)throw Error('Office session changed. Sign in again.');
  return profiles;
 }
 
