@@ -11,7 +11,6 @@ import {
   Printer,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
 } from 'lucide-react';
 import { ResponsiveTable } from '../../components/tables/ResponsiveTable';
 import { AppModal } from '../../components/modals/AppModal';
@@ -804,21 +803,14 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
           }
         />
         <StatCard
-          icon={overview?.hasVerifiedCredit ? ShieldCheck : ShieldAlert}
-          tone={overview?.hasVerifiedCredit ? 'success' : 'warning'}
+          icon={ShieldAlert}
+          tone="warning"
           loading={loading}
           label={tr('Balance verification status', 'ব্যালেন্স যাচাইয়ের অবস্থা')}
-          value={
-            overview?.hasVerifiedCredit
-              ? money(overview.verifiedCreditMinor)
-              : tr('Not verified', 'যাচাই হয়নি')
-          }
+          value={tr('Not verified', 'যাচাই হয়নি')}
           subInfo={
             overview?.hasVerifiedCredit
-              ? tr(
-                  'Verified tax credit · Running balance unverified',
-                  'যাচাইকৃত কর ক্রেডিট · চলমান ব্যালেন্স যাচাই হয়নি',
-                )
+              ? `${tr('Verified tax credit', 'যাচাইকৃত কর ক্রেডিট')}: ${money(overview.verifiedCreditMinor)} · ${tr('Running balance not verified', 'চলমান ব্যালেন্স যাচাই হয়নি')}`
               : tr(
                   'Payments alone do not verify credit or balance',
                   'শুধু পেমেন্টে ক্রেডিট বা ব্যালেন্স যাচাই হয় না',

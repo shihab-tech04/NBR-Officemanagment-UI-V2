@@ -18,6 +18,8 @@ import {
   type TaxpayerRegistrationProfile,
 } from '../officeTaxpayerRegistrationProfiles';
 import type { ColDef, TableRow } from '../../modulePageUtils';
+import enPaymentLocale from '../../../locales/en/payment.json';
+import bnPaymentLocale from '../../../locales/bn/payment.json';
 
 const state = vi.hoisted(() => ({
   language: 'en' as 'en' | 'bn',
@@ -721,3 +723,83 @@ describe('Final Acceptance — Tax Journey evidence modal resets on taxpayer/acc
     expect(screen.queryByTestId('office-journey-evidence-modal')).toBeNull();
   });
 });
+
+describe('Micro-closure — Balance verification status card & non-contradictory page descriptions', () => {
+  const verifiedCreditReport: OfficeLedgerReport = {
+    tin: TIN,
+    lines: [
+      sampleLedgerLine,
+      {
+        id: 'IBAS_PLUS_PLUS:ibas-301::1',
+        taxpayerTin: TIN,
+        sourceSystem: 'IBAS_PLUS_PLUS',
+        sourceRecordId: 'ibas-301',
+        sourceAllocationId: null,
+        sourceRevision: 1,
+        dhara: '173',
+        paymentSource: 'iBAS++ Treasury Challan',
+        amountMinor: 1500000,
+        assessmentYear: '2025-26',
+        eventDate: '2025-11-30T14:20:00Z',
+        originalReference: 'ACH-2025-301',
+        entryKind: 'CREDIT',
+        financialStatus: 'VERIFIED',
+        sourcePaymentId: null,
+        sourceStatus: 'SETTLED',
+        evidenceSha256: 'a'.repeat(64),
+        canonicalCreditReference: 'IBAS-CR-301',
+        canonicalCreditLineId: 'LINE-1',
+        reconciliationProvenance: {
+          officialSourceRecordId: 'ibas-301',
+          verifiedAt: '2025-12-01T08:00:00Z',
+        },
+      },
+    ],
+    verifiedCreditMinor: 1500000,
+    recordedPaymentMinor: 500000,
+    recordedDeductionMinor: 0,
+    allSourceCoverage: ['SOHOJKOR', 'IBAS_PLUS_PLUS'],
+  };
+
+  it('displays actual balance verification state as primary value and verified tax credit in supporting info (EN & BN)', async () => {
+    state.load.mockResolvedValue(verifiedCreditReport);
+
+    const { unmount } = render(<OfficeConsolidatedTaxpayerLedger tin={TIN} />);
+    const summaryEn = await screen.findByTestId('office-ledger-summary');
+    await screen.findAllByText('Not verified');
+    const cardsEn = Array.from(summaryEn.querySelectorAll('.stat-card'));
+    const balanceCardEn = cardsEn.find((card) =>
+      card.textContent?.includes('Balance verification status'),
+    );
+    expect(balanceCardEn).toBeTruthy();
+    expect(balanceCardEn!.querySelector('.stat-card__value')?.textContent).toBe('Not verified');
+    const subInfoEn = balanceCardEn!.querySelector('.stat-card__sub-info')?.textContent ?? '';
+    expect(subInfoEn).toContain('Verified tax credit: ৳15,000.00');
+    expect(subInfoEn).toContain('Running balance not verified');
+    unmount();
+
+    state.language = 'bn';
+    render(<OfficeConsolidatedTaxpayerLedger tin={TIN} />);
+    const summaryBn = await screen.findByTestId('office-ledger-summary');
+    await screen.findAllByText('যাচাই হয়নি');
+    const cardsBn = Array.from(summaryBn.querySelectorAll('.stat-card'));
+    const balanceCardBn = cardsBn.find((card) =>
+      card.textContent?.includes('ব্যালেন্স যাচাইয়ের অবস্থা'),
+    );
+    expect(balanceCardBn).toBeTruthy();
+    expect(balanceCardBn!.querySelector('.stat-card__value')?.textContent).toBe('যাচাই হয়নি');
+    const subInfoBn = balanceCardBn!.querySelector('.stat-card__sub-info')?.textContent ?? '';
+    expect(subInfoBn).toContain('যাচাইকৃত কর ক্রেডিট');
+    expect(subInfoBn).toContain('চলমান ব্যালেন্স যাচাই হয়নি');
+  });
+
+  it('ensures Taxpayer 360 page descriptions do not contradict verified Ledger sources', () => {
+    expect(enPaymentLocale.description_taxpayer_360).not.toMatch(/sample payment record/i);
+    expect(enPaymentLocale.taxpayerDetailScope).not.toMatch(/tax credits are not yet available/i);
+    expect(enPaymentLocale.taxpayerDetailScope).toMatch(/ledger/i);
+    expect(bnPaymentLocale.description_taxpayer_360).not.toContain('নমুনা পরিশোধের তথ্য');
+    expect(bnPaymentLocale.taxpayerDetailScope).not.toContain('কর ক্রেডিটের তথ্য এখনো সংযুক্ত নেই');
+    expect(bnPaymentLocale.taxpayerDetailScope).toContain('লেজার');
+  });
+});
+
