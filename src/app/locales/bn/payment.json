@@ -269,5 +269,16 @@
   "field_latest_payment_date": "সর্বশেষ পেমেন্টের তারিখ",
   "field_allocation_info": "বরাদ্দের বিবরণ",
   "field_payment_references": "পেমেন্ট রেফারেন্স",
-  "field_privacy_notice": "গোপনীয়তা ও উৎসের পরিসীমা"
+  "field_privacy_notice": "গোপনীয়তা ও উৎসের পরিসীমা",
+  "search_taxpayer_corrections": "রেফারেন্স, পেমেন্ট রেফারেন্স, কারণ বা নিষ্পত্তি খুঁজুন",
+  "search_taxpayer_notices": "বিজ্ঞপ্তির ধরন, রেফারেন্স, পেমেন্ট রেফারেন্স বা অবস্থা খুঁজুন",
+  "field_supporting_evidence": "সহায়ক প্রমাণ",
+  "field_case_type": "মামলার ধরন",
+  "field_case_origin": "আবেদনের উৎস",
+  "field_initiated_by_role": "প্রণয়নকারী ভূমিকা",
+  "field_resolution_summary": "নিষ্পত্তির সারসংক্ষেপ",
+  "field_request_summary": "ধরন ও কারণ",
+  "field_submitted_at": "জমার তারিখ",
+  "field_notice_case_type": "বিজ্ঞপ্তি / মামলার ধরন",
+  "field_payment_ref_display": "পেমেন্ট রেফারেন্স"
 }

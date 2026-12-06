@@ -269,5 +269,16 @@
   "field_latest_payment_date": "Latest payment date",
   "field_allocation_info": "Allocation breakdown",
   "field_payment_references": "Payment references",
-  "field_privacy_notice": "Privacy & source scope"
+  "field_privacy_notice": "Privacy & source scope",
+  "search_taxpayer_corrections": "Search reference, payment ref, reason or resolution",
+  "search_taxpayer_notices": "Search notice type, reference, payment ref or status",
+  "field_supporting_evidence": "Supporting evidence",
+  "field_case_type": "Case type",
+  "field_case_origin": "Case origin",
+  "field_initiated_by_role": "Initiated by role",
+  "field_resolution_summary": "Resolution summary",
+  "field_request_summary": "Type & reason",
+  "field_submitted_at": "Submitted date",
+  "field_notice_case_type": "Notice / case type",
+  "field_payment_ref_display": "Payment reference"
 }

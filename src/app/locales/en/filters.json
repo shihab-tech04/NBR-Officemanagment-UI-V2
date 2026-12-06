@@ -107,6 +107,10 @@
     "headAsc": "Payment Head: A–Z",
     "headDesc": "Payment Head: Z–A",
     "beneficiaryAsc": "Beneficiary: A–Z",
-    "beneficiaryDesc": "Beneficiary: Z–A"
+    "beneficiaryDesc": "Beneficiary: Z–A",
+    "typeAsc": "Type: A–Z",
+    "typeDesc": "Type: Z–A",
+    "statusAsc": "Status: A–Z",
+    "statusDesc": "Status: Z–A"
   }
 }

@@ -18,6 +18,9 @@ export function paymentFilterMatches(row:TableRow,key:string,wanted:string):bool
   if(key==='head'){
     return String(row.__filter_heads??'').split('|').filter(Boolean).includes(wanted);
   }
+  if(key==='case_category'){
+    return String(row.__filter_case_category??'')===wanted;
+  }
   if(key==='from'){
     const d=String(row.__filter_date??row.date??'');
     return Boolean(d)&&d>=wanted;

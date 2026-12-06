@@ -495,6 +495,19 @@
 .office-taxpayer-table--beneficiaries .card-table__th:nth-child(6) { width:18%; }
 .office-taxpayer-table--beneficiaries .card-table__th:nth-child(7) { width:11%; }
 .office-taxpayer-table--beneficiaries .card-table__td:nth-child(7) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(1) { width:13%; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(2) { width:18%; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(3) { width:24%; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(4) { width:14%; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(5) { width:19%; }
+.office-taxpayer-table--corrections .card-table__th:nth-child(6) { width:12%; }
+.office-taxpayer-table--corrections .card-table__td:nth-child(6) { white-space:nowrap; }
+.office-taxpayer-table--notices .card-table__th:nth-child(1) { width:28%; }
+.office-taxpayer-table--notices .card-table__th:nth-child(2) { width:14%; }
+.office-taxpayer-table--notices .card-table__th:nth-child(3) { width:26%; }
+.office-taxpayer-table--notices .card-table__th:nth-child(4) { width:18%; }
+.office-taxpayer-table--notices .card-table__th:nth-child(5) { width:14%; }
+.office-taxpayer-table--notices .card-table__td:nth-child(5) { white-space:nowrap; }
 .office-taxpayer-table .mobile-table-card__title,
 .office-taxpayer-table .mobile-table-card__identifier,
 .office-taxpayer-table .mobile-table-card__meta-value { white-space:pre-line; overflow-wrap:anywhere; }

@@ -107,6 +107,10 @@
     "headAsc": "পেমেন্ট হেড: ক–হ",
     "headDesc": "পেমেন্ট হেড: হ–ক",
     "beneficiaryAsc": "সুবিধাভোগী: ক–হ",
-    "beneficiaryDesc": "সুবিধাভোগী: হ–ক"
+    "beneficiaryDesc": "সুবিধাভোগী: হ–ক",
+    "typeAsc": "ধরন: ক–হ",
+    "typeDesc": "ধরন: হ–ক",
+    "statusAsc": "অবস্থা: ক–হ",
+    "statusDesc": "অবস্থা: হ–ক"
   }
 }

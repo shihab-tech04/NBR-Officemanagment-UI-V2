@@ -29,16 +29,17 @@ export function paymentDateOrdinal(value:unknown):number|null {
 type Props = {
   title: string; rows: TableRow[]; columns: ColDef[];
   filters?: FilterDef[]; mobileMapping?: MobileCardMapping;
-  kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers' | 'taxpayer-payments' | 'taxpayer-beneficiaries';
+  kind: 'transactions' | 'corrections' | 'offline-events' | 'incidents' | 'taxpayers' | 'taxpayer-payments' | 'taxpayer-beneficiaries' | 'taxpayer-corrections' | 'taxpayer-notices';
   exportKind?: string;
   initialFilters?: Record<string, string>;
   emptyMessage?: string;
+  onFiltersChange?: (applied: Record<string, string>) => void;
   onOpen: (record: TableRow) => void;
   overview?: {onFilter:()=>void;filterOpen:boolean;onViewAll:()=>void;exportColumns?:ColDef[];hasActiveFilters?:boolean};
 };
 
 /** Standard Office Management table + filter workflow, Payment-configured. */
-export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, exportKind, initialFilters, emptyMessage, onOpen, overview }: Props) {
+export function PaymentRecordList({ title, rows, columns, filters = [], mobileMapping, kind, exportKind, initialFilters, emptyMessage, onFiltersChange, onOpen, overview }: Props) {
   const { t, i18n } = useTranslation('payment');
   const { t: tc } = useTranslation('common');
   const { isDesktop } = useUIState();
@@ -61,16 +62,24 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
 
   const filtered = useMemo(() => {
     const search = query.trim().toLocaleLowerCase();
+    const wantedYear = (applied.assessment_year || '').trim().replace(/–/g, '-');
+    const wantedHead = (applied.head || '').trim();
+    const checkJointAllocation = Boolean(wantedYear && wantedYear !== 'All' && wantedHead && wantedHead !== 'All');
     const filteredRows = rows.filter(row => {
       if (search && !Object.entries(row).some(([k, val]) => !k.startsWith('__') && !k.startsWith('sort_') && String(val ?? '').toLocaleLowerCase().includes(search))) return false;
-      return Object.entries(applied).every(([key,value]) => paymentFilterMatches(row,key,value));
+      if (!Object.entries(applied).every(([key,value]) => paymentFilterMatches(row,key,value))) return false;
+      if (checkJointAllocation && typeof row.__allocation_tuples === 'string') {
+        const expectedTuple = `${wantedYear}::${wantedHead}`;
+        if (!row.__allocation_tuples.split('|').includes(expectedTuple)) return false;
+      }
+      return true;
     });
     if (!sort) return filteredRows;
     const desc = sort.startsWith('-');
     const key = desc ? sort.slice(1) : sort;
     return [...filteredRows].sort((a,b) => {
-      if(key==='date') {
-        const left=typeof a.sort_date==='number'&&Number.isFinite(a.sort_date)?a.sort_date:paymentDateOrdinal(a.date), right=typeof b.sort_date==='number'&&Number.isFinite(b.sort_date)?b.sort_date:paymentDateOrdinal(b.date);
+      if(key==='date'||key==='submitted_at') {
+        const left=typeof a.sort_date==='number'&&Number.isFinite(a.sort_date)?a.sort_date:paymentDateOrdinal(a[key]), right=typeof b.sort_date==='number'&&Number.isFinite(b.sort_date)?b.sort_date:paymentDateOrdinal(b[key]);
         if(left===null)return right===null?0:1;
         if(right===null)return -1;
         return (left-right)*(desc?-1:1);
@@ -93,10 +102,11 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
     if (dateInvalid) return;
     const {__paymentSort,...filterValues}=draftFilters;
     setApplied(filterValues);
+    onFiltersChange?.(filterValues);
     if(!isDesktop) setSort(__paymentSort ?? '');
     setShowFilters(false);
   };
-  const reset = () => { setDraftFilters({});setApplied({});if(!isDesktop)setSort('');setShowFilters(false);setPage(1); };
+  const reset = () => { setDraftFilters({});setApplied({});onFiltersChange?.({});if(!isDesktop)setSort('');setShowFilters(false);setPage(1); };
   const change = (key:string,value:string) => setDraftFilters(s => ({...s,[key]:value}));
   const toggle = () => { setDraftFilters({...applied,__paymentSort:sort});setShowFilters(s=>!s); };
   const actions = [{id:'view',label:t('viewDetails'),icon:Eye}];
@@ -104,11 +114,11 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const sortedKey = sort.replace(/^-/, '');
   const sortDirection = sort.startsWith('-') ? 'descending' as const : 'ascending' as const;
   const sortColumn = (key:string) => setSort(current => {
-    if (key === 'date') {
+    if (key === 'date' || key === 'submitted_at') {
       // Newest → oldest → default; don't skip the ascending state.
-      if (current === '-date') return 'date';
-      if (current === 'date') return '';
-      return '-date';
+      if (current === '-' + key) return key;
+      if (current === key) return '';
+      return '-' + key;
     }
     if(current === key) return '-' + key;
     if(current === '-' + key) return '';
@@ -119,17 +129,25 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
     ? ['', '-date', 'date', 'payment_head', '-payment_head', 'amount', '-amount']
     : kind === 'taxpayer-beneficiaries'
       ? ['', 'beneficiary', '-beneficiary', 'amount', '-amount', 'date', '-date']
-      : (kind === 'transactions' || kind === 'taxpayers')
-        ? ['', '-date','date','taxpayer_name','-taxpayer_name','amount','-amount']
-        : kind === 'incidents'
-          ? ['', '-date','date','taxpayer','-taxpayer','id','-id']
-          : ['', 'taxpayer','-taxpayer','id','-id','amount','-amount'];
+      : kind === 'taxpayer-corrections'
+        ? ['', '-submitted_at', 'submitted_at', 'id', '-id', 'status', '-status']
+        : kind === 'taxpayer-notices'
+          ? ['', '-date', 'date', 'notice_case_type', '-notice_case_type', 'reference', '-reference', 'status', '-status']
+          : (kind === 'transactions' || kind === 'taxpayers')
+            ? ['', '-date','date','taxpayer_name','-taxpayer_name','amount','-amount']
+            : kind === 'incidents'
+              ? ['', '-date','date','taxpayer','-taxpayer','id','-id']
+              : ['', 'taxpayer','-taxpayer','id','-id','amount','-amount'];
   const sortOptionKeys:Record<string,string>={
     '':'paymentSort.default','-date':'paymentSort.newest','date':'paymentSort.oldest',
+    '-submitted_at':'paymentSort.newest','submitted_at':'paymentSort.oldest',
     taxpayer:'paymentSort.taxpayerAsc','-taxpayer':'paymentSort.taxpayerDesc',
     taxpayer_name:'paymentSort.taxpayerAsc','-taxpayer_name':'paymentSort.taxpayerDesc',
     payment_head:'paymentSort.headAsc','-payment_head':'paymentSort.headDesc',
     beneficiary:'paymentSort.beneficiaryAsc','-beneficiary':'paymentSort.beneficiaryDesc',
+    notice_case_type:'paymentSort.typeAsc','-notice_case_type':'paymentSort.typeDesc',
+    reference:'paymentSort.recordAsc','-reference':'paymentSort.recordDesc',
+    status:'paymentSort.statusAsc','-status':'paymentSort.statusDesc',
     id:'paymentSort.recordAsc','-id':'paymentSort.recordDesc',
     amount:'paymentSort.amountAsc','-amount':'paymentSort.amountDesc'
   };

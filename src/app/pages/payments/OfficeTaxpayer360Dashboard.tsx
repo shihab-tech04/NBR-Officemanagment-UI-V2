@@ -1,7 +1,7 @@
 import {useEffect,useMemo,useRef,useState} from 'react';
 import {Wallet,CreditCard,FileCheck,FilePenLine,Filter,Download,Printer} from 'lucide-react';
 import type {StoryPayment} from './story1OfficeApi';
-import type {OfficeCorrectionQueue} from './correctionReviewApi';
+import type {OfficeCorrectionQueue,OfficeInitiatedCorrection} from './correctionReviewApi';
 import {StatCard} from '../../components/cards/StatCard';
 import {formatKpiDisplayValue} from '../../components/cards/KpiRow';
 import {FilterPanel} from '../../components/filters/FilterPanel';
@@ -24,6 +24,7 @@ import {
 import {
   emptyTaxpayerDashboardFilters,
   filterTaxpayerDashboardLines,
+  linkedScopedOfficeInitiatedCorrections,
   linkedScopedTaxpayerCorrections,
   taxpayerResponsibilityGroups,
   taxpayerScopedLines,
@@ -45,13 +46,14 @@ type Props={
   loading:boolean;
   error:string;
   correctionQueue:OfficeCorrectionQueue;
+  officeInitiated?:readonly OfficeInitiatedCorrection[];
   correctionLoading:boolean;
   correctionError:string;
   language:'en'|'bn';
   showSummary:boolean;
   formatCount:(n:number)=>string;
   onViewPayments:(filters:TaxpayerDashboardFilters)=>void;
-  onViewCorrections:()=>void;
+  onViewCorrections:(filters:TaxpayerDashboardFilters)=>void;
   onRetry:()=>void;
 };
 
@@ -67,6 +69,7 @@ export function OfficeTaxpayer360Dashboard({
   loading,
   error,
   correctionQueue,
+  officeInitiated=[],
   correctionLoading,
   correctionError,
   language,
@@ -114,6 +117,12 @@ export function OfficeTaxpayer360Dashboard({
       ?linkedScopedTaxpayerCorrections(correctionQueue,payments,parentIds)
       :null,
     [available,correctionError,correctionQueue,payments,parentIds],
+  );
+  const unconfirmedInitiated=useMemo(
+    ()=>cases!==null
+      ?linkedScopedOfficeInitiatedCorrections(officeInitiated,identityScope,parentIds,cases)
+      :[],
+    [cases,officeInitiated,identityScope,parentIds],
   );
 
   const total=useMemo(()=>sumOverview(scoped),[scoped]);
@@ -174,9 +183,10 @@ export function OfficeTaxpayer360Dashboard({
     return formatKpiDisplayValue('৳'+Number((taka/unit).toFixed(1))+suffix,language);
   };
 
+  const totalCorrectionCount=cases===null?null:cases.length+unconfirmedInitiated.length;
   const pendingCorrectionCount=cases===null
     ?0
-    :cases.filter(c=>['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length;
+    :cases.filter(c=>c.pendingDelivery||['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length+unconfirmedInitiated.length;
 
   const kpis=[
     {
@@ -211,15 +221,15 @@ export function OfficeTaxpayer360Dashboard({
     },
     {
       label:t('Correction Requests','সংশোধন আবেদন'),
-      value:cases===null?'—':formatCount(cases.length),
+      value:totalCorrectionCount===null?'—':formatCount(totalCorrectionCount),
       fullValue:undefined,
       Icon:FilePenLine,
       tone:'primary' as const,
-      action:onViewCorrections,
+      action:()=>onViewCorrections(filters),
       loading:loading||correctionLoading,
       subInfo:correctionLoading
         ?t('Loading…','লোড হচ্ছে…')
-        :cases===null
+        :totalCorrectionCount===null
           ?t('Source unavailable','উৎস অনুপলব্ধ')
           :formatCount(pendingCorrectionCount)+' '+t('pending','অপেক্ষমাণ'),
     },

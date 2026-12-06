@@ -1,5 +1,5 @@
 import type {StoryPayment} from './story1OfficeApi';
-import type {OfficeCorrectionInquiry,OfficeCorrectionQueue} from './correctionReviewApi';
+import type {OfficeCorrectionInquiry,OfficeCorrectionQueue,OfficeInitiatedCorrection} from './correctionReviewApi';
 import {
   NOT_RECORDED,
   overviewAuthorizedCorrections,
@@ -250,4 +250,30 @@ export function linkedScopedTaxpayerCorrections(
     matched.push(inquiry);
   }
   return matched;
+}
+
+/** Match unconfirmed Office-initiated corrections strictly to the selected
+ * taxpayer and active parent payment scope without duplicating confirmed queue items. */
+export function linkedScopedOfficeInitiatedCorrections(
+  initiated:readonly OfficeInitiatedCorrection[],
+  scope:TaxpayerIdentityScope,
+  scopedParentIds?:ReadonlySet<string>,
+  alreadyLinked?:readonly OfficeCorrectionInquiry[]|null,
+):OfficeInitiatedCorrection[]{
+  const tins=buildTinSet(scope);
+  if(!tins.size||!initiated.length)return [];
+  const existingIds=new Set((alreadyLinked??[]).map(item=>item.requestId));
+  const seen=new Set<string>();
+  const matched:OfficeInitiatedCorrection[]=[];
+  for(const item of initiated){
+    if(!item||typeof item.caseId!=='string'||!item.caseId||item.sourceConfirmed)continue;
+    if(existingIds.has(item.caseId)||seen.has(item.caseId))continue;
+    if(!tins.has(item.taxpayerTin))continue;
+    if(scopedParentIds!==undefined&&!scopedParentIds.has(item.sourcePaymentId))continue;
+    seen.add(item.caseId);
+    matched.push(item);
+  }
+  return matched.sort((a,b)=>
+    (Date.parse(b.createdAt)||0)-(Date.parse(a.createdAt)||0)||
+    a.caseId.localeCompare(b.caseId));
 }
