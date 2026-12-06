@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createCmsRefreshGate, observeCmsForeground } from '../../services/cmsRefreshGate';
 import { getTaxPayCmsClient, getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, getOfficeCmsAuthClient, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
 import { Eye, ImagePlus, Pencil, Plus, RefreshCcw, Save, Trash2, UploadCloud } from 'lucide-react';
@@ -108,6 +109,10 @@ export function ContentManagementPage() {
   const [previewLanguage, setPreviewLanguage] = useState<'en' | 'bn'>('en');
   const [previewDevice, setPreviewDevice] = useState<'desktop' | 'mobile'>('desktop');
   const [analyzingPalette, setAnalyzingPalette] = useState(false);
+  const readScope = `${authState}:${authUid || ''}`;
+  const currentReadScope = useRef(readScope);
+  currentReadScope.current = readScope;
+  const readGate = useMemo(() => createCmsRefreshGate<Banner[]>(), [readScope]);
 
   const refreshSession = useCallback(async () => {
     // No TaxPay administrator sign-in. Server checks Office Auth independently.
@@ -122,17 +127,32 @@ export function ContentManagementPage() {
 
   useEffect(() => {
     let active = true;
-    const update = () => { void refreshSession().catch(error => {
-      if (active) { setAuthUid(null); setAuthState('denied'); setMessage((error as Error).message); }
-    }); };
+    let checking = false;
+    let again = false;
+    let lastToken: string | undefined;
+    const update = async () => {
+      if (!active) return;
+      if (checking) { again = true; return; }
+      checking = true;
+      try { await refreshSession(); }
+      catch (error) {
+        if (active) { setAuthUid(null); setAuthState('denied'); setMessage((error as Error).message); }
+      } finally {
+        checking = false;
+        if (again) { again = false; void update(); }
+      }
+    };
     update();
-    const { data: { subscription } } = getOfficeCmsAuthClient().auth.onAuthStateChange(() => {
-      queueMicrotask(update);
+    const { data: { subscription } } = getOfficeCmsAuthClient().auth.onAuthStateChange((event, session) => {
+      if (event === 'INITIAL_SESSION') { lastToken = session?.access_token; return; }
+      if (event === 'SIGNED_IN' && session?.access_token && session.access_token === lastToken) return;
+      lastToken = session?.access_token;
+      queueMicrotask(() => { void update(); });
     });
     return () => { active = false; subscription?.unsubscribe(); };
   }, [refreshSession]);
 
-  const refresh = async (options: { preserveEditorSelection?: boolean } = {}): Promise<Banner[]> => {
+  const loadBanners = async (options: { preserveEditorSelection?: boolean } = {}): Promise<Banner[]> => {
     if (!cms) { setBanners([]); setSelectedId(null); setInitialLoading(false); return []; }
     setLoadError('');
     try {
@@ -145,18 +165,21 @@ export function ContentManagementPage() {
         if (error) throw error;
         next = (data || []) as Banner[];
       }
+      if (currentReadScope.current !== readScope) return next;
       setBanners(next);
       if (!options.preserveEditorSelection) {
         setSelectedId(id => id && (next.some(row => row.id === id) || newDraft?.id === id) ? id : next[0]?.id || null);
       }
       return next;
     } catch (error) {
-      setLoadError(errorMessage(error));
+      if (currentReadScope.current === readScope) setLoadError(errorMessage(error));
       throw error;
     } finally {
-      setInitialLoading(false);
+      if (currentReadScope.current === readScope) setInitialLoading(false);
     }
   };
+  const refresh = async (options: { preserveEditorSelection?: boolean } = {}): Promise<Banner[]> =>
+    (await readGate.read(() => loadBanners(options), 'verify'))!;
 
   async function noteVersionConflict(bannerId: string) {
     setVersionConflict({ bannerId, latestVersion: null });
@@ -202,33 +225,19 @@ export function ContentManagementPage() {
     // The public SQL policy permits reading published banners without
     // administrator credentials. Never blank the entire CMS for Office users.
     // RLS still restricts unpublished records and all writes to verified admins.
-    void refresh().catch(err => setMessage((err as Error).message));
-  }, [authState]);
+    if (authState === 'checking' || tab !== 'banners') return;
+    void readGate.read(() => loadBanners(), 'auto').catch(err => setMessage((err as Error).message));
+  }, [readScope, tab]);
 
   useEffect(() => {
-    if (!cms) return;
+    if (!cms || authState === 'checking' || tab !== 'banners') return;
     const sync = () => {
       // Preserve in-progress edits. Versioned SQL saves reject stale drafts.
-      if (editing) return;
-      void refresh().catch(error => setMessage((error as Error).message));
+      if (editing || busy || mutationInFlight.current) return;
+      void readGate.read(() => loadBanners(), 'auto').catch(error => setMessage((error as Error).message));
     };
-    const channel = cms.channel('verified-office-banner-updates')
-      .on('postgres_changes', {
-        event: '*', schema: 'public', table: 'taxpay_site_banners',
-      }, sync)
-      .subscribe();
-    window.addEventListener('focus', sync);
-    window.addEventListener('online', sync);
-    const interval = window.setInterval(() => {
-      if (document.visibilityState === 'visible') sync();
-    }, 30_000);
-    return () => {
-      window.removeEventListener('focus', sync);
-      window.removeEventListener('online', sync);
-      window.clearInterval(interval);
-      void cms.removeChannel(channel);
-    };
-  }, [authState, editing]);
+    return observeCmsForeground(sync);
+  }, [readScope, tab, editing, busy]);
 
   useEffect(() => {
     // A delayed SQL read, role refresh or reconnect can replace the rows

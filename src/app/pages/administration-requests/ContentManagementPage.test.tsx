@@ -291,6 +291,32 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByRole('button', { name: 'Publish to TaxPay' })).toBeVisible();
   });
 
+  it('coalesces foreground banner bursts without opening a Realtime channel', async () => {
+    const { client } = makeClient(true);
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const now = vi.spyOn(Date, 'now');
+    const start = Date.now();
+    now.mockReturnValue(start);
+    const view = render(<ContentManagementPage />);
+    try {
+      await screen.findByRole('button', { name: 'Edit banner' });
+      const count = () => deps.bridge.mock.calls.filter(([action]) => action === 'list-banners').length;
+      expect(count()).toBe(1);
+      now.mockReturnValue(start + 60_000);
+      await act(async () => {
+        for (let i = 0; i < 100; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); }
+      });
+      expect(count()).toBe(2);
+      expect(client.channel).not.toHaveBeenCalled();
+      view.unmount();
+      now.mockReturnValue(start + 120_000);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(count()).toBe(2);
+    } finally { view.unmount(); visibility.mockRestore(); now.mockRestore(); }
+  });
+
   it('locks canonical Intro category, publishing and deletion controls', async () => {
     const { client } = makeClient(true);
     deps.createClient.mockReturnValue(client);
