@@ -644,10 +644,13 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   }));
   const correctionReviewRows=[...localRecords.corrections,...pendingInitiationRows,
     ...officeCorrectionRows.filter(row=>correctionCaseIds.has(String(row.__correctionInquiryId)))];
-  const scopedCorrectionCases=correctionOverviewFilters&&!storyLoading&&!storyError
-    ? overviewAuthorizedCorrections(officeCorrectionQueue,new Set(
-      filterOverviewLines(overviewLines(storyPayments),correctionOverviewFilters).map(line=>line.parent.id)))
-    : null;
+  const correctionOverviewLines=correctionOverviewFilters&&!storyLoading&&!storyError?overviewLines(storyPayments):null;
+  const scopedCorrectionCases=correctionOverviewLines&&correctionOverviewFilters
+    ? overviewAuthorizedCorrections(officeCorrectionQueue,{
+      lines:correctionOverviewLines,
+      selected:filterOverviewLines(correctionOverviewLines,correctionOverviewFilters),
+      byAllocation:Boolean(correctionOverviewFilters.head||correctionOverviewFilters.year),
+    }):null;
   const scopedCorrectionIds=scopedCorrectionCases&&new Set(scopedCorrectionCases.map(item=>item.requestId));
   const visibleCorrectionRows=correctionOverviewFilters
     ? correctionReviewRows.filter(row=>scopedCorrectionIds?.has(String(row.__correctionInquiryId)))

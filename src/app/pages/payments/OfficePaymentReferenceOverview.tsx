@@ -42,9 +42,10 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   const lines=useMemo(()=>available?overviewLines(payments):[],[available,payments]);
   const scoped=useMemo(()=>filterOverviewLines(lines,filters),[lines,filters]);
   const parents=overviewParents(scoped);
-  const parentIds=new Set(parents.map(p=>p.id));
   const activeFilters=Object.values(filters).some(Boolean);
-  const cases=available&&correctionQueue?overviewAuthorizedCorrections(correctionQueue,activeFilters?parentIds:undefined):null;
+  const cases=available&&correctionQueue?overviewAuthorizedCorrections(correctionQueue,activeFilters?{
+    lines,selected:scoped,byAllocation:Boolean(filters.head||filters.year),
+  }:undefined):null;
   const amountScope=overviewAmountScope(filters);
   const total=sumOverviewAmount(scoped,amountScope);
   const allocationTotal=sumOverview(scoped);
