@@ -21,7 +21,8 @@ import {
 import { demoTransactions, demoUserIds, transactionTotalMinor } from './paymentScenarioModel';
 import { loadSimulationHistory,loadSimulationNotices,type SimulationTransaction,type SimulationNotice } from './simulatedPaymentsApi';
 import { getStoryPayments, getStoryNotices, type StoryPayment, type StoryNotice } from './story1OfficeApi';
-import { toStoryPaymentRow, toStoryTaxpayerPaymentRow } from './story1PaymentPresentation';
+import { toStoryPaymentRow } from './story1PaymentPresentation';
+import {buildTaxpayer360DirectoryRows} from './officeTaxpayer360Directory';
 import { OfficeTransactionDrawer } from './OfficeTransactionDrawer';
 import {OfficeTaxJourney} from './OfficeTaxJourney';
 import {OfficeConsolidatedTaxpayerLedger} from './OfficeConsolidatedTaxpayerLedger';
@@ -493,17 +494,14 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   // including those without payments. Payments remain scoped by their source
   // allocations, never guessed from a taxpayer name or a displayed sample TIN.
   const bnPreview=i18n.resolvedLanguage?.startsWith('bn')??false;
-  const taxpayerAccounts=previewAccounts.map(preview=>{
-    const own=storyPayments.filter(payment=>toStoryTaxpayerPaymentRow(payment,preview.sampleTin,'all')!==null);
-    const latest=own.map(payment=>payment.createdAt).filter(date=>Number.isFinite(Date.parse(date)))
-      .sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
-    return {
-      key:preview.sampleTin,tin:preview.sampleTin,
-      taxpayer_name:bnPreview?preview.nameBn:preview.nameEn,
-      records:storyLoading||storyError?'—':own.length,
-      last_activity:storyLoading||storyError?'—':latest?displayEventDate(latest):'—',
-    };
-  });
+  const accountTinMap=useMemo(
+    ()=>new Map(previewAccounts.map(item=>[item.accountId,item.sampleTin])),
+    [previewAccounts],
+  );
+  const taxpayerAccounts=useMemo(()=>buildTaxpayer360DirectoryRows(
+    previewAccounts,registrationProfiles,storyPayments,accountTinMap,
+    bnPreview?'bn':'en',!storyLoading&&!storyError,
+  ),[previewAccounts,registrationProfiles,storyPayments,accountTinMap,bnPreview,storyLoading,storyError]);
   const selectedPreview=previewAccounts.find(item=>item.sampleTin===selectedTin);
   const registrationProfile=registrationProfiles.find(p=>selectedPreview
     ?p.accountId===selectedPreview.accountId:p.tin===selectedTin);
@@ -558,10 +556,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     }
     setTaxpayerBreadcrumb('','');
   },[current,selectedTin,resolvedTaxpayerName]);
-  const accountTinMap=useMemo(
-    ()=>new Map(previewAccounts.map(item=>[item.accountId,item.sampleTin])),
-    [previewAccounts],
-  );
   const isDemo=demoProfiles.some(p=>p.tin===selectedTin);
   const reconciledBeneficiaryAllocationsCount=ledgerTin&&!storyLoading&&!storyError
     ?buildOfficeBeneficiaryDirectoryRows(storyPayments,ledgerTin,scopeYear).length
