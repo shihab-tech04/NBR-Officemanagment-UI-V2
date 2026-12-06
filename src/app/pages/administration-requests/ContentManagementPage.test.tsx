@@ -812,4 +812,45 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByRole('button', { name: 'Match colors to current image' })).toBeEnabled();
   });
 
+  it('supports adding a new draft banner with Cancel and deleting an eligible service banner after confirmation', async () => {
+    const { client, publicClient } = makeClient(true, true, { extraBanner: true });
+    publicClient.from = vi.fn(() => ({
+      select: vi.fn(() => {
+        const q: Record<string, unknown> = {};
+        q.eq = vi.fn(() => q);
+        q.order = vi.fn(() => q);
+        q.maybeSingle = vi.fn(async () => ({ data: null, error: null }));
+        return q;
+      }),
+    }));
+    deps.createClient.mockReturnValueOnce(client).mockReturnValueOnce(publicClient);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Add banner' }));
+    expect(screen.getByRole('heading', { name: 'New Banner' })).toBeInTheDocument();
+    expect(screen.getByText('Draft')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'New Banner' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /Withholding tax banner/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.selectOptions(screen.getByLabelText('Banner category'), 'TRAVEL_TAX');
+    expect(screen.getByLabelText('Banner category')).toHaveValue('TRAVEL_TAX');
+    await user.selectOptions(screen.getByLabelText('Banner serial'), '1');
+    expect(screen.getByLabelText('Banner serial')).toHaveValue('1');
+    const publishSwitch = screen.getByRole('switch', { name: 'Publish banner' });
+    expect(publishSwitch).toBeEnabled();
+    await user.click(publishSwitch);
+    expect(publishSwitch).toHaveAttribute('aria-checked', 'true');
+    await user.click(publishSwitch);
+    expect(publishSwitch).toHaveAttribute('aria-checked', 'false');
+
+    await user.click(screen.getByRole('button', { name: 'Remove banner' }));
+    await user.click(screen.getByRole('button', { name: 'Delete banner' }));
+    expect(await screen.findByText('Banner deletion verified in Office SQL and public TaxPay.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Withholding tax banner/ })).not.toBeInTheDocument();
+  });
+
 });
