@@ -1,13 +1,12 @@
 import { useMemo, useState, useEffect, useRef } from 'react';
 import { useNavigate } from 'react-router';
 import { useTranslation } from 'react-i18next';
-import { AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, CreditCard, FilePlus2, Landmark, ShieldAlert, Users, Wallet } from 'lucide-react';
+import { AlertTriangle, BarChart3, CheckCircle2, ChevronDown, ChevronUp, Clock3, CreditCard, FilePlus2, Wallet } from 'lucide-react';
 import { PaymentRecordList } from './PaymentRecordList';
 import { PaymentCategoryTag } from './PaymentCategoryTag';
 import { DynamicDetailsDrawer } from '../../components/drawers/DynamicDetailsDrawer';
 import { AppModal } from '../../components/modals/AppModal';
 import { TabBar } from '../../components/tabs/TabBar';
-import { StatCard } from '../../components/cards/StatCard';
 import { PrimaryButton } from '../../components/buttons/PrimaryButton';
 import { SecondaryButton } from '../../components/buttons/SecondaryButton';
 import { AppTextField } from '../../components/forms/AppTextField';
@@ -33,7 +32,9 @@ import { OfficePaymentReferenceOverview } from './OfficePaymentReferenceOverview
 import { OfficePaymentDashboardInsights } from './OfficePaymentDashboardInsights';
 import { summarizeTaxpayerRecordedActivity } from './officeTaxpayerActivity';
 import { buildOfficeBeneficiaryDirectoryRows } from './officeBeneficiaryDirectory';
-import { OfficeTaxpayer360Activity, OfficeTaxpayer360Notices } from './OfficeTaxpayer360Activity';
+import { OfficeTaxpayer360Notices } from './OfficeTaxpayer360Activity';
+import { OfficeTaxpayer360Dashboard } from './OfficeTaxpayer360Dashboard';
+import { setTaxpayerBreadcrumb } from './taxpayerBreadcrumbStore';
 import {getOfficeTaxpayerRegistrations,getOfficePreviewTaxpayers,REGISTRATION_FIELDS,type OfficePreviewTaxpayer,type TaxpayerRegistrationProfile,type RegistrationField} from './officeTaxpayerRegistrationProfiles';
 import {OfficeTaxpayerRegistrationDetails} from './OfficeTaxpayerRegistrationDetails';
 import {resolveVerifiedOfficeLedgerTin} from './officeVerifiedLedgerIdentity';
@@ -192,8 +193,18 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [liveLoading,setLiveLoading] = useState(true);
   const [kpiOpen,setKpiOpen] = useState(true);
   const [selectedTin,setSelectedTin] = useState<string>(taxpayerTin??'');
-  useEffect(()=>{setSelectedTin(taxpayerTin??'');},[taxpayerTin]);
-  const [taxpayerTab,setTaxpayerTab] = useState('identity');
+  const [taxpayerTab,setTaxpayerTab] = useState('dashboard');
+  const prevTaxpayerTin=useRef<string|undefined>(undefined);
+  useEffect(()=>{
+    const nextTin=taxpayerTin??'';
+    setSelectedTin(nextTin);
+    if(prevTaxpayerTin.current!==nextTin){
+      prevTaxpayerTin.current=nextTin;
+      setTaxpayerTab('dashboard');
+      setDetails(null);
+      if(current==='taxpayer-360')setScopeYear('all');
+    }
+  },[taxpayerTin,current]);
   const [previewAccounts,setPreviewAccounts] = useState<OfficePreviewTaxpayer[]>([]);
   const [previewLoading,setPreviewLoading] = useState(false);
   const [previewError,setPreviewError] = useState('');
@@ -313,7 +324,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   },[selectedTin]);
   useEffect(()=>{
     if(current!=='corrections' && !(current==='taxpayer-360' && !!selectedTin &&
-      (taxpayerTab==='correctionsTab'||taxpayerTab==='taxJourney')))return;
+      (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='taxJourney')))return;
     let active=true;
     const refresh=async()=>{
       try{
@@ -504,6 +515,18 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     taxP.phone=registrationProfile.profile.mobileNumber||'—';
     taxP.status=registrationProfile.profile.taxpayerStatus||'—';
   }
+  const resolvedTaxpayerName=taxP.name&&taxP.name!=='—'?taxP.name:'';
+  useEffect(()=>{
+    if(current==='taxpayer-360'&&selectedTin){
+      setTaxpayerBreadcrumb(selectedTin,resolvedTaxpayerName);
+      return ()=>setTaxpayerBreadcrumb('','');
+    }
+    setTaxpayerBreadcrumb('','');
+  },[current,selectedTin,resolvedTaxpayerName]);
+  const accountTinMap=useMemo(
+    ()=>new Map(previewAccounts.map(item=>[item.accountId,item.sampleTin])),
+    [previewAccounts],
+  );
   const isDemo=demoProfiles.some(p=>p.tin===selectedTin);
   const taxPayments=storyPayments.map(payment=>toStoryTaxpayerPaymentRow(payment,selectedTin,scopeYear))
     .filter((row):row is NonNullable<typeof row>=>row!==null);
@@ -640,12 +663,13 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     const kind=key==='offlineEvents'?'offline-events':key as 'transactions'|'corrections'|'incidents'|'offline-events';
     return <PaymentRecordList key={kind+':'+scopeYear} kind={kind} title={t(key)} columns={cols} rows={items} filters={filters} mobileMapping={mobileMapping} onOpen={row=>openDetails(row,t(key))}/>;
   };
+  const showSummaryToggle=current==='overview'||current==='analytics'||(current==='taxpayer-360'&&Boolean(taxpayerTin)&&taxpayerTab==='dashboard');
   const toolbar=(label:string,action?:()=>void)=> (
     <header className="table-page__header payment-module__header">
       <div><h1 className="table-page__title">{label}</h1>{current!=='overview'&&<p className="table-page__desc">{t(`description_${current.replace(/-/g,'_')}`)}</p>}</div>
       <div className="table-page__actions">
         {action && <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--primary" onClick={action}><FilePlus2 size={14} aria-hidden="true"/>{t('addNew')}</button>}
-        {(['overview','taxpayer-360','analytics'].includes(current)) && <button type="button" className="table-page__kpi-toggle" aria-expanded={kpiOpen} aria-controls="kpi-section-panel" onClick={()=>setKpiOpen(v=>!v)}>{kpiOpen?<ChevronUp size={14}/>:<ChevronDown size={14}/>} {kpiOpen?t('hideSummary'):t('showSummary')}</button>}
+        {showSummaryToggle && <button type="button" className="table-page__kpi-toggle" aria-expanded={kpiOpen} aria-controls="kpi-section-panel" onClick={()=>setKpiOpen(v=>!v)}>{kpiOpen?<ChevronUp size={14}/>:<ChevronDown size={14}/>} {kpiOpen?t('hideSummary'):t('showSummary')}</button>}
       </div>
     </header>
   );
@@ -687,28 +711,45 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       ]} mobileMapping={{primary:'taxpayer_name',identifier:'tin',meta:['records'],date:'last_activity'}}
       onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.tin??'')))}/>
   </> : <>
-    <SecondaryButton size="sm" onClick={()=>navigate('/payments/taxpayer-360')}>{t('backToTaxpayers')}</SecondaryButton>
     {toolbar(t('taxpayer360'))}
     <p className="table-page__desc">{t('taxpayerDetailScope')}</p>
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}
     {registrationError&&<p role="alert" className="table-page__desc">{registrationError}</p>}
-    <div className="payment-module__year-control">{yearSelect}</div>
     <div className="payment-module__identity"><h2>{taxP.name}</h2>
       <p>{t('tin')}: {registrationProfile?.tin ? registrationProfile.tin.slice(0,3)+'****' : (bnPreview?'পাওয়া যায়নি':'Not available')} · {taxP.zone} · {taxP.circle}</p>
       {selectedPreview&&<p>{bnPreview?'নমুনা পেমেন্ট রেফারেন্স':'Sample payment reference'}: {selectedTin.slice(0,3)}****</p>}
     </div>
-    {showKpis([
-      kpi(i18n.resolvedLanguage?.startsWith('bn')?'সংযুক্ত পেমেন্ট':'Linked payments',taxpayerActivity?displayNumber(taxpayerActivity.linkedRecords):'—',CreditCard),
-      kpi(i18n.resolvedLanguage?.startsWith('bn')?'সংরক্ষিত পেমেন্টের পরিমাণ':'Saved record amount',taxpayerActivity?.recordedSavedAmountMinor!==null&&taxpayerActivity?displayMoney(taxpayerActivity.recordedSavedAmountMinor/100):'—',Wallet,'neutral'),
-      kpi(i18n.resolvedLanguage?.startsWith('bn')?'সংযুক্ত করবর্ষ':'Assessment years',taxpayerActivity?displayNumber(taxpayerActivity.assessmentYears.length):'—',BarChart3),
-      kpi(i18n.resolvedLanguage?.startsWith('bn')?'পেমেন্ট বিজ্ঞপ্তি':'Payment notices',taxpayerActivity?displayNumber(taxpayerActivity.notices.length):'—',Users),
-    ])}
-    {taxpayerActivity&&<OfficeTaxpayer360Activity snapshot={taxpayerActivity}
-      language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'}
-      formatCount={displayNumber} formatDate={displayEventDate}
-      onOpen={row=>view(row,t('transactions'))}/>}
-    <div className="payment-module__tab-scroll"><TabBar active={taxpayerTab} onChange={setTaxpayerTab} tabs={['identity','taxPosition','returns','paymentsTab','beneficiaries','correctionsTab','notices','ledger','taxJourney'].map(id=>({id,label:id==='beneficiaries'?(bnPreview?'সুবিধাভোগী':'Beneficiaries'):id==='taxJourney'?(bnPreview?'কর যাত্রা':'Tax journey'):t(id)}))}/></div>
-    {taxpayerTab==='identity' && registrationProfile && !registrationLoading && !registrationError
+    <div className="payment-module__tab-scroll"><TabBar active={taxpayerTab} onChange={setTaxpayerTab} tabs={[
+      {id:'dashboard',label:t('dashboardTab')},
+      {id:'paymentsTab',label:t('paymentsTab')},
+      {id:'beneficiaries',label:t('beneficiariesTab')},
+      {id:'correctionsTab',label:t('correctionsTab')},
+      {id:'notices',label:t('notices')},
+      {id:'ledger',label:t('ledger')},
+      {id:'taxJourney',label:t('taxJourneyTab')},
+      {id:'identity',label:t('taxpayerProfileTab')},
+    ]}/></div>
+    {taxpayerTab==='dashboard' ? (
+      <OfficeTaxpayer360Dashboard
+        key={selectedTin}
+        tin={selectedTin}
+        accountId={selectedPreview?.accountId??null}
+        verifiedTin={ledgerTin||null}
+        accountTinMap={accountTinMap}
+        payments={storyPayments}
+        loading={storyLoading}
+        error={storyError}
+        correctionQueue={officeCorrectionQueue}
+        correctionLoading={officeCorrectionLoading}
+        correctionError={officeCorrectionError}
+        language={bnPreview?'bn':'en'}
+        showSummary={kpiOpen}
+        formatCount={displayNumber}
+        onViewPayments={()=>setTaxpayerTab('paymentsTab')}
+        onViewCorrections={()=>setTaxpayerTab('correctionsTab')}
+        onRetry={()=>setStoryRefreshKey(value=>value+1)}
+      />
+    ) : taxpayerTab==='identity' && registrationProfile && !registrationLoading && !registrationError
       ? <OfficeTaxpayerRegistrationDetails record={registrationProfile}
           language={bnPreview?'bn':'en'}/>
       : taxpayerTab==='identity' && previewRegistrationRecord
@@ -753,7 +794,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
                   :'No reconciled payment allocations were found for this taxpayer.'}</p>}
       </section> : taxpayerTab==='correctionsTab' ? <>
       {officeCorrectionLoading&&<p className="table-page__desc" role="status">{t('officeCorrectionLoading')}</p>}
-      {officeCorrectionError&&<p className="table-page__desc" role="alert">{officeCorrectionError}</p>}
+      {officeCorrectionError&&<p role="alert" className="table-page__desc">{officeCorrectionError}</p>}
       {!officeCorrectionLoading&&!officeCorrectionError&&!officeCorrectionQueue.enabled&&<p className="table-page__desc" role="status">{t('officeCorrectionQueueUnavailable')}</p>}
       {officeCorrectionQueue.enabled&&!storyLoading&&!storyError&&<>
         <p className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')
@@ -765,7 +806,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       </>}
       {(storyLoading||storyError)&&<p className="table-page__desc" role={storyError?'alert':'status'}>{storyError||t('loadingTaxpayers')}</p>}
     </> :
-      taxpayerTab==='taxPosition' ? <section className="card payment-module__card"><h2>{t('taxPosition')}</h2><p className="table-page__desc">{t('taxPositionNotVerified')}</p></section> :
       taxpayerTab==='taxJourney' ? <OfficeTaxJourney entries={taxpayerJourneyEntries}
         evidenceEvents={taxpayerJourneyEvidenceEvents}
         paymentsLoading={storyLoading} paymentsError={storyError}
@@ -774,14 +814,13 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         correctionsAvailable={officeCorrectionQueue.enabled}
         language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} onOpen={record=>view(record,t('transactions'))}/> :
       taxpayerTab==='ledger' ? <OfficeConsolidatedTaxpayerLedger tin={ledgerTin} /> :
-      taxpayerTab==='notices' ? taxpayerActivity
+      taxpayerActivity
         ? <OfficeTaxpayer360Notices snapshot={taxpayerActivity}
             language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'}
             formatDate={displayEventDate} onOpen={row=>view(row,t('transactions'))}/>
         : <section className="card payment-module__card"><h2>{t('notices')}</h2>
             <p className="table-page__desc" role="status">{storyLoading?t('loadingTaxpayers'):storyError||t('noSampleNotices')}</p>
-          </section> :
-      <section className="card payment-module__card payment-module__empty"><h2>{t('returns')}</h2><p>{t('noSampleReturns')}</p></section>}
+          </section>}
   </>;
   const corrections=()=> <>
     {toolbar(t('corrections'),()=>openDraft('corrections'))}

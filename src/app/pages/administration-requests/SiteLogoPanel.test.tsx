@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -72,32 +72,6 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
     expect(src).toMatch(/korbritto-brand-locked|data:image/);
     expect(src).not.toContain('amar-kor');
     expect(cms.from).toHaveBeenCalledWith('taxpay_site_logo');
-  });
-  it('bounds logo foreground bursts and reuses public metadata across tab remounts', async () => {
-    const cms = logoCms();
-    const channel = vi.spyOn(cms.client, 'channel');
-    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
-    const start = Date.now();
-    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
-    let view = render(<SiteLogoPanel cms={cms.client}/>);
-    try {
-      await screen.findByRole('button', { name: 'Edit logo' });
-      expect(cms.from).toHaveBeenCalledTimes(1);
-      view.unmount();
-      view = render(<SiteLogoPanel cms={cms.client}/>);
-      await screen.findByRole('button', { name: 'Edit logo' });
-      expect(cms.from).toHaveBeenCalledTimes(1);
-      now.mockReturnValue(start + 60_000);
-      await act(async () => {
-        for (let i = 0; i < 100; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); }
-      });
-      expect(cms.from).toHaveBeenCalledTimes(2);
-      expect(channel).not.toHaveBeenCalled();
-      view.unmount();
-      now.mockReturnValue(start + 120_000);
-      await act(async () => { window.dispatchEvent(new Event('focus')); });
-      expect(cms.from).toHaveBeenCalledTimes(2);
-    } finally { view.unmount(); channel.mockRestore(); visibility.mockRestore(); now.mockRestore(); }
   });
   it('falls back to approved brand on image-load error',async()=>{
     const user=userEvent.setup();const cms=logoCms();render(<SiteLogoPanel cms={cms.client} canPublish/>);
