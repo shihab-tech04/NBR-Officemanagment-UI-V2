@@ -63,13 +63,14 @@ export async function getStoryPayments():Promise<StoryPayment[]> {
   // Follow the SQL-reported total instead of silently dropping records after
   // page 100. A bounded maximum protects browsers from erroneous API totals.
   const maxPages=2000;
-  let total=0;
+  let total:number|null=null;
   for(let page=1;page<=maxPages;page++){
     const result=await get<{items:StoryPayment[];total:number;page:number}>('/payments?page='+page+'&perPage='+pageSize);
     if(!Array.isArray(result.items)||!Number.isSafeInteger(result.total)||result.total<0||
        result.page!==page||result.items.length>pageSize)
       throw Error('Invalid transaction page');
-    total=Math.max(total,result.total);
+    if(total!==null&&total!==result.total)throw Error('Payment history changed during pagination; retry');
+    total=result.total;
     for(const payment of result.items) {
       if(!payment||typeof payment.id!=='string'||!payment.id)throw Error('Invalid payment identity');
       const prior=records.get(payment.id);
@@ -88,7 +89,8 @@ export async function getStoryPayments():Promise<StoryPayment[]> {
     }
     // Offset pages can change while new payments are arriving: never
     // represent missing or duplicated pages as a complete history.
-    if(records.size>=total)return [...records.values()].filter(p=>!knownLegacyBrowserTest(p));
+    if(records.size>total)throw Error('Payment history changed during pagination; retry');
+    if(records.size===total)return [...records.values()].filter(p=>!knownLegacyBrowserTest(p));
     if(result.items.length===0||page>=Math.ceil(total/pageSize)+2)
       throw Error('Payment history changed during pagination; retry');
   }

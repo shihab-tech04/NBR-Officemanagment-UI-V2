@@ -258,3 +258,15 @@
 .cms-reports__review { display: grid; gap: var(--space-3); margin-top: var(--space-4); border-top: 1px solid var(--color-border); padding-top: var(--space-4); max-width: 760px; }
 .cms-reports__review .cms-actions { display: flex; justify-content: flex-end; flex-wrap: wrap; gap: var(--space-2); }
 @media (max-width: 600px) { .cms-reports__filters { grid-template-columns: 1fr; } }
+
+@media (max-width: 700px) {
+  .cms-refresh-button, .cms-panel__heading .cms-add-button, .cms-panel__heading .cms-edit-button, .cms-banner-item, .cms-upload-label, .cms-text-button {
+    min-height: 44px;
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .cms-refresh-button, .cms-panel__heading button, .cms-banner-item, .cms-actions button, .cms-primary, .cms-actions .cms-switch, .cms-switch > span, .cms-theme-preview, .cms-theme-preview * {
+    transition: none;
+    animation: none;
+  }
+}

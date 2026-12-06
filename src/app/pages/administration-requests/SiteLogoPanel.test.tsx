@@ -1,4 +1,4 @@
-import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import type { SupabaseClient } from '@supabase/supabase-js';
@@ -72,6 +72,32 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
     expect(src).toMatch(/korbritto-brand-locked|data:image/);
     expect(src).not.toContain('amar-kor');
     expect(cms.from).toHaveBeenCalledWith('taxpay_site_logo');
+  });
+  it('bounds logo foreground bursts and reuses public metadata across tab remounts', async () => {
+    const cms = logoCms();
+    const channel = vi.spyOn(cms.client, 'channel');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
+    const start = Date.now();
+    const now = vi.spyOn(Date, 'now').mockReturnValue(start);
+    let view = render(<SiteLogoPanel cms={cms.client}/>);
+    try {
+      await screen.findByRole('button', { name: 'Edit logo' });
+      expect(cms.from).toHaveBeenCalledTimes(1);
+      view.unmount();
+      view = render(<SiteLogoPanel cms={cms.client}/>);
+      await screen.findByRole('button', { name: 'Edit logo' });
+      expect(cms.from).toHaveBeenCalledTimes(1);
+      now.mockReturnValue(start + 60_000);
+      await act(async () => {
+        for (let i = 0; i < 100; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); }
+      });
+      expect(cms.from).toHaveBeenCalledTimes(2);
+      expect(channel).not.toHaveBeenCalled();
+      view.unmount();
+      now.mockReturnValue(start + 120_000);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(cms.from).toHaveBeenCalledTimes(2);
+    } finally { view.unmount(); channel.mockRestore(); visibility.mockRestore(); now.mockRestore(); }
   });
   it('falls back to approved brand on image-load error',async()=>{
     const user=userEvent.setup();const cms=logoCms();render(<SiteLogoPanel cms={cms.client} canPublish/>);
@@ -177,5 +203,57 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
     await user.click(screen.getByRole('button',{name:'Retry'}));
     expect(await screen.findByRole('button',{name:'Edit logo'})).toBeInTheDocument();
     expect(screen.getByText('120 × 40 px slot')).toBeInTheDocument();
+  });
+  it('classifies partial public verification warnings as warning even if error text mentions verified',async()=>{
+    const user=userEvent.setup();const cms=logoCms();
+    vi.mocked(verifyPublicImage).mockRejectedValueOnce(new Error('Image not yet verified in the public TaxPay logo feed'));
+    render(<SiteLogoPanel cms={cms.client} canPublish/>);
+    await prepareLogo(user);await user.click(screen.getByRole('button',{name:'Publish to TaxPay'}));
+    const status=await screen.findByRole('status');
+    expect(status).toHaveTextContent(/Logo saved to SQL; public verification incomplete/);
+    expect(status).toHaveClass('cms-message--warning');
+    expect(status).not.toHaveClass('cms-message--success');
+  });
+  it('recovers from logo version conflict by refreshing latest version while keeping the cropped logo',async()=>{
+    const user=userEvent.setup();
+    let version=9;
+    let conflictOnce=true;
+    const client={
+      from:vi.fn(()=>({select:vi.fn(()=>({eq:()=>({single:async()=>({
+        data:{id:'primary',image_path:null,image_width:null,image_height:null,version,updated_at:'2026-10-29T00:00:00Z'},
+        error:null,
+      })})}))})),
+      channel:()=>({on:vi.fn().mockReturnThis(),subscribe:vi.fn().mockReturnThis()}),
+      removeChannel:vi.fn(async()=>{}),
+      storage:{from:()=>({getPublicUrl:(path:string)=>({data:{publicUrl:'https://images.test/'+path}})})},
+    } as unknown as SupabaseClient;
+    vi.mocked(getTaxPayCmsPublicClient).mockReturnValue({
+      from:()=>({select:()=>({eq:()=>({single:async()=>({
+        data:{id:'primary',image_path:'logos/recovered.png',image_width:1469,image_height:496,version},
+        error:null,
+      })})})}),
+    } as unknown as SupabaseClient);
+    office.verified.mockResolvedValue(true);
+    office.call.mockImplementation(async (action:string,fields:{expectedVersion:number})=>{
+      if(action==='publish-logo' && conflictOnce){
+        conflictOnce=false;
+        version=10;
+        throw new Error('Logo changed in another session (PT409)');
+      }
+      version=fields.expectedVersion+1;
+      return {logo:{id:'primary',image_path:'logos/recovered.png',image_width:1469,image_height:496,version,updated_at:'2026-10-29T00:00:00Z'}};
+    });
+    render(<SiteLogoPanel cms={client} canPublish/>);
+    await prepareLogo(user);
+    await user.click(screen.getByRole('button',{name:'Publish to TaxPay'}));
+    const warning=await screen.findByText(/Your cropped logo is preserved\. Use Refresh/);
+    expect(warning).toHaveClass('cms-message--warning');
+    await user.click(screen.getByRole('button',{name:'Refresh site logo'}));
+    expect(await screen.findByText('v10')).toBeInTheDocument();
+    expect(screen.getByRole('button',{name:'Publish to TaxPay'})).toBeEnabled();
+    await user.click(screen.getByRole('button',{name:'Publish to TaxPay'}));
+    const success=await screen.findByText(/Logo saved to SQL and verified/);
+    expect(success).toHaveClass('cms-message--success');
+    expect(office.call).toHaveBeenLastCalledWith('publish-logo',{expectedVersion:10},{image:expect.any(File)});
   });
 });
