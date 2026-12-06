@@ -94,7 +94,7 @@ export async function callOfficeCmsBridge<T>(
     throw new Error('TaxPay publishing service could not be reached. Keep your draft and retry.');
   }
   const body = await response.json().catch(() => null) as {error?:string}|null;
-  if(!response.ok) throw new Error(body?.error || ('TaxPay publishing rejected this request ('+response.status+').'));
+  if(!response.ok) throw Object.assign(new Error(body?.error || ('TaxPay publishing rejected this request ('+response.status+').')), { status: response.status });
   if(!body) throw new Error('TaxPay publishing returned no confirmation.');
   return body as T;
 }

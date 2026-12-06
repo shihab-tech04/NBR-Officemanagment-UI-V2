@@ -1,4 +1,5 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { createCmsRefreshGate, observeCmsForeground } from '../../services/cmsRefreshGate';
 import type { SupabaseClient } from '@supabase/supabase-js';
 import { getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
@@ -14,6 +15,14 @@ type SiteLogoRecord = {
   image_height: number | null; version: number; updated_at: string;
 };
 type LogoFile = { file: File; width: number; height: number };
+// Public logo metadata only; never cache Office identity or private banners.
+const logoGates = new WeakMap<SupabaseClient, ReturnType<typeof createCmsRefreshGate<SiteLogoRecord>>>();
+function logoGate(cms: SupabaseClient | null) {
+  if (!cms) return createCmsRefreshGate<SiteLogoRecord>();
+  let gate = logoGates.get(cms);
+  if (!gate) { gate = createCmsRefreshGate<SiteLogoRecord>(); logoGates.set(cms, gate); }
+  return gate;
+}
 
 
 function liveLogoUrl(cms: SupabaseClient, path: string | null) {
@@ -38,32 +47,36 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [restoreRequested, setRestoreRequested] = useState(false);
+  const readGate = useMemo(() => logoGate(cms), [cms]);
 
-  const refresh = useCallback(async () => {
+  const loadLogo = useCallback(async (mode: 'auto' | 'initial' | 'manual' | 'verify') => {
     if (!cms) { setLoading(false); return; }
-    setLoadError('');
     try {
-      const { data, error } = await cms.from('taxpay_site_logo').select('*').eq('id', 'primary').single();
-      if (error) throw error;
-      setRecord(data as SiteLogoRecord);
+      const data = await readGate.read(async () => {
+        const { data, error } = await cms.from('taxpay_site_logo').select('*').eq('id', 'primary').single();
+        if (error) throw error;
+        return data as SiteLogoRecord;
+      }, mode);
+      if (data) { setLoadError(''); setRecord(previous => previous && previous.version > data.version ? previous : data); }
     } catch (error) {
       setLoadError((error as Error).message || 'Unable to load site logo.');
       throw error;
     } finally {
       setLoading(false);
     }
-  }, [cms]);
+  }, [cms, readGate]);
+  const refresh = useCallback(async () => { await loadLogo('manual'); }, [loadLogo]);
 
   useEffect(() => {
-    void refresh().catch(error => setMessage((error as Error).message));
+    void loadLogo('initial').catch(error => setMessage((error as Error).message));
+  }, [readGate, loadLogo]);
+  useEffect(() => {
     if (!cms) return;
-    const channel = cms.channel('taxpay-site-logo-office')
-      .on('postgres_changes', { event: 'UPDATE', schema: 'public', table: 'taxpay_site_logo' },
-        () => { void refresh().catch(() => {}); }).subscribe();
-    const onFocus = () => { void refresh().catch(() => {}); };
-    window.addEventListener('focus', onFocus);
-    return () => { window.removeEventListener('focus', onFocus); void cms.removeChannel(channel); };
-  }, [cms, refresh]);
+    return observeCmsForeground(() => {
+      if (editing || busy || publishInFlight.current) return;
+      void loadLogo('auto').catch(() => {});
+    });
+  }, [cms, readGate, loadLogo, editing, busy]);
 
   useEffect(() => {
     if (!selected) { setPendingUrl(null); return; }
@@ -119,6 +132,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
         throw new Error('Server did not verify the exact uploaded logo and SQL version.');
       }
       committed = true;
+      readGate.invalidate();
       const publicCms = getTaxPayCmsPublicClient();
       if (!publicCms) throw new Error('Public logo verification is not configured.');
       await verifyPublicImage(publicCms, 'taxpay-branding', saved.image_path);
@@ -133,7 +147,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
       setSelected(null); setEditing(false);
       setMessage('Logo saved to SQL and verified in the public TaxPay logo feed.');
     } catch (error) {
-      if (committed) void refresh().catch(() => {});
+      if (committed) void loadLogo('verify').catch(() => {});
       const detail = (error as Error).message;
       const conflictHint = !committed && /another session|version|PT409|409/i.test(detail)
         ? ' Your cropped logo is preserved. Use Refresh to load the latest saved version before publishing again.'
@@ -155,6 +169,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
         throw new Error('Original logo was not restored to the expected version.');
       }
       committed = true;
+      readGate.invalidate();
       const publicCms = getTaxPayCmsPublicClient();
       if (!publicCms) throw new Error('Public logo verification is not configured.');
       const { data: publicLogo, error: publicError } = await publicCms.from('taxpay_site_logo')
@@ -164,7 +179,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
       setRecord(saved); setSelected(null); setEditing(false);
       setMessage('Original Korbritto logo restored and verified on public TaxPay.');
     } catch (error) {
-      if (committed) void refresh().catch(() => {});
+      if (committed) void loadLogo('verify').catch(() => {});
       setMessage((committed ? 'Logo restored in SQL; public verification incomplete: ' : 'Logo not restored: ') +
         (error as Error).message);
     } finally { setBusy(false); }
