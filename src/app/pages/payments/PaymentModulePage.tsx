@@ -1022,7 +1022,10 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         )}
       </div>
     ) :
-      taxpayerTab==='taxJourney' ? <OfficeTaxJourney entries={taxpayerJourneyEntries}
+      taxpayerTab==='taxJourney' ? <OfficeTaxJourney
+        key={`${selectedTin}:${selectedPreview?.accountId??''}`}
+        taxpayerKey={`${selectedTin}:${selectedPreview?.accountId??''}`}
+        entries={taxpayerJourneyEntries}
         evidenceEvents={taxpayerJourneyEvidenceEvents}
         paymentsLoading={storyLoading} paymentsError={storyError}
         profileLoading={registrationLoading} profileError={registrationError}

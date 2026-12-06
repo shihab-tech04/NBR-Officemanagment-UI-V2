@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ReactReduxContext } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import {
@@ -47,6 +48,7 @@ import {
   ledgerCategoryLabel,
   ledgerEntryKindLabel,
   ledgerFinancialStatusLabel,
+  matchesJointAllocation,
   resolveTaxpayer360TransactionRow,
   selectLedgerLinesForCategory,
   sortLedgerRows,
@@ -178,7 +180,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
   const [isPrinting, setIsPrinting] = useState(false);
 
   useEffect(() => {
-    const onBeforePrint = () => setIsPrinting(true);
+    const onBeforePrint = () => flushSync(() => setIsPrinting(true));
     const onAfterPrint = () => setIsPrinting(false);
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
@@ -389,9 +391,6 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
         };
       }
       const search = query.trim().toLocaleLowerCase();
-      const wantedYear = (appliedFilters.assessment_year || '').trim().replace(/–/g, '-');
-      const wantedHead = (appliedFilters.head || '').trim();
-      const checkJoint = Boolean(wantedYear && wantedYear !== 'All' && wantedHead && wantedHead !== 'All');
       const matchedRows = appliedDateInvalid
         ? []
         : paymentLifecycleFiltered.rows.filter(row => {
@@ -411,12 +410,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
             if (!Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v))) {
               return false;
             }
-            if (checkJoint && typeof row.__allocation_tuples === 'string') {
-              if (!row.__allocation_tuples.split('|').includes(`${wantedYear}::${wantedHead}`)) {
-                return false;
-              }
-            }
-            return true;
+            return matchesJointAllocation(row, appliedFilters);
           });
       const filterDefs = paymentLifecycleFiltered.filters.map(f =>
         f.key === 'to' && draftDateInvalid
@@ -482,7 +476,10 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
             ) {
               return false;
             }
-            return Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v));
+            if (!Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v))) {
+              return false;
+            }
+            return matchesJointAllocation(row, appliedFilters);
           });
       const filterDefs = correctionsProjection.filters.map(f =>
         f.key === 'to' && draftDateInvalid
@@ -687,14 +684,12 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
   };
 
   const handlePrint = () => {
-    setIsPrinting(true);
-    window.setTimeout(() => {
-      try {
-        window.print();
-      } finally {
-        setIsPrinting(false);
-      }
-    }, 0);
+    flushSync(() => setIsPrinting(true));
+    try {
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   // Standalone non-Taxpayer-360 view without a valid 12-digit TIN fails closed immediately.
@@ -915,7 +910,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
               {validTin(tin) && isSqlLedgerCategory && (
                 <button
                   type="button"
-                  className="table-card__toolbar-btn"
+                  className="table-card__toolbar-btn office-ledger__refresh-btn"
                   onClick={() => setVersion(v => v + 1)}
                   disabled={loading}
                 >

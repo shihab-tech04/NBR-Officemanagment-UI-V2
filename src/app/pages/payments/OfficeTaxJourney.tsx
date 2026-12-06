@@ -1,4 +1,4 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { ChevronRight } from "lucide-react";
 import { StatusBadge } from "../../components/badges/StatusBadge";
 import { AppModal } from "../../components/modals/AppModal";
@@ -53,6 +53,7 @@ function evidenceReference(evidence: OfficeJourneyEvidenceEvent): string {
 }
 
 export function OfficeTaxJourney({
+  taxpayerKey,
   entries,
   evidenceEvents = [],
   language,
@@ -65,6 +66,7 @@ export function OfficeTaxJourney({
   correctionsError = "",
   correctionsAvailable,
 }: {
+  taxpayerKey?: string;
   entries: readonly OfficeJourneyEntry[];
   evidenceEvents?: readonly OfficeJourneyEvidenceEvent[];
   language: "en" | "bn";
@@ -80,6 +82,21 @@ export function OfficeTaxJourney({
   const bn = language === "bn";
   const tr = (en: string, bengali: string) => (bn ? bengali : en);
   const [selectedEvidence, setSelectedEvidence] = useState<OfficeJourneyEvidenceEvent | null>(null);
+
+  useEffect(() => {
+    setSelectedEvidence(null);
+  }, [taxpayerKey]);
+
+  useEffect(() => {
+    if (!selectedEvidence) return;
+    const stillPresent = evidenceEvents.some(
+      (ev) =>
+        ev.id === selectedEvidence.id &&
+        ev.occurredAt === selectedEvidence.occurredAt &&
+        ev.detailEn === selectedEvidence.detailEn,
+    );
+    if (!stillPresent) setSelectedEvidence(null);
+  }, [evidenceEvents, selectedEvidence]);
 
   const grouped = useMemo(() => {
     const rows: TimelineItem[] = [
