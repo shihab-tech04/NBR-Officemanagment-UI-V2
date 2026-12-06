@@ -296,7 +296,7 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByRole('button', { name: 'Publish to TaxPay' })).toBeVisible();
   });
 
-  it('coalesces foreground banner bursts without opening a Realtime channel', async () => {
+  it('never reads banners on foreground bursts or elapsed time', async () => {
     const { client } = makeClient(true);
     deps.createClient.mockReturnValue(client);
     const { ContentManagementPage } = await import('./ContentManagementPage');
@@ -309,16 +309,16 @@ describe('verified TaxPay banner CMS', () => {
       await screen.findByRole('button', { name: 'Edit banner' });
       const count = () => deps.bridge.mock.calls.filter(([action]) => action === 'list-banners').length;
       expect(count()).toBe(1);
-      now.mockReturnValue(start + 60_000);
+      now.mockReturnValue(start + 24 * 60 * 60_000);
       await act(async () => {
-        for (let i = 0; i < 100; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); }
+        for (let i = 0; i < 200; i++) { window.dispatchEvent(new Event('focus')); window.dispatchEvent(new Event('online')); document.dispatchEvent(new Event('visibilitychange')); }
       });
-      expect(count()).toBe(2);
+      expect(count()).toBe(1);
       expect(client.channel).not.toHaveBeenCalled();
       view.unmount();
       now.mockReturnValue(start + 120_000);
       await act(async () => { window.dispatchEvent(new Event('focus')); });
-      expect(count()).toBe(2);
+      expect(count()).toBe(1);
     } finally { view.unmount(); visibility.mockRestore(); now.mockRestore(); }
   });
 
