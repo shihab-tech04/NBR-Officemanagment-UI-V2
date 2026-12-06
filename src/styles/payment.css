@@ -512,3 +512,180 @@
 .office-taxpayer-table .mobile-table-card__identifier,
 .office-taxpayer-table .mobile-table-card__meta-value { white-space:pre-line; overflow-wrap:anywhere; }
 
+/* ==========================================================================
+   Phase 04 — Taxpayer 360 Consolidated Ledger & Tax Event Register
+   ========================================================================== */
+.office-ledger { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.office-ledger__kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-4); }
+.office-ledger__coverage { margin:0; padding:var(--space-3) var(--space-4); border-radius:var(--radius-md); border:1px solid var(--color-border); background:var(--color-surface-secondary); font-size:var(--fs-caption); color:var(--color-text-secondary); line-height:1.5; }
+.office-ledger__categories { overflow-x:auto; max-width:100%; }
+.office-ledger__date-alert { margin:0; padding:var(--space-2) var(--space-4); font-size:var(--fs-caption); font-weight:500; color:var(--color-error, #b91c1c); background:var(--color-error-bg, var(--color-surface-secondary)); border-top:1px solid var(--color-border); }
+.office-ledger__unavailable { padding:var(--space-5); display:flex; flex-direction:column; gap:var(--space-2); min-width:0; }
+.office-ledger__unavailable-head { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
+.office-ledger__unavailable p { margin:0; max-width:72ch; line-height:1.55; }
+.office-ledger__detail-grid { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3) var(--space-5); margin:0; }
+.office-ledger__detail-item { display:flex; flex-direction:column; gap:2px; padding-bottom:var(--space-2); border-bottom:1px solid var(--color-border); min-width:0; }
+.office-ledger__detail-item dt { font-size:var(--fs-caption); color:var(--color-text-secondary); font-weight:500; }
+.office-ledger__detail-item dd { margin:0; font-size:var(--fs-body-sm); color:var(--color-text-primary); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.office-ledger__detail-note { margin:var(--space-4) 0 0; padding-top:var(--space-3); border-top:1px solid var(--color-border); }
+.office-taxpayer-table--ledger .card-table__td { white-space:pre-line; overflow-wrap:anywhere; vertical-align:top; font-variant-numeric:tabular-nums; }
+
+@media(max-width:1024px) {
+  .office-ledger__kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:640px) {
+  .office-ledger__kpis { grid-template-columns:1fr; }
+  .office-ledger__detail-grid { grid-template-columns:1fr; }
+}
+
+/* ==========================================================================
+   Phase 04 — Taxpayer 360 Tax Journey Compact Vertical Timeline
+   ========================================================================== */
+.office-journey { display:flex; flex-direction:column; gap:var(--space-4); padding:var(--space-5); min-width:0; }
+.office-journey__header { display:flex; flex-direction:column; gap:var(--space-2); padding-bottom:var(--space-3); border-bottom:1px solid var(--color-border); }
+.office-journey__title { margin:0; font-size:var(--fs-body-lg); font-weight:var(--typ-h2-weight); color:var(--color-text-primary); }
+.office-journey__honesty-note { margin:0; font-size:var(--fs-caption); color:var(--color-text-secondary); padding:var(--space-2) var(--space-3); border-radius:var(--radius-sm); background:var(--color-surface-secondary); border:1px solid var(--color-border); }
+.office-journey__empty { padding:var(--space-4) 0; margin:0; }
+.office-journey__years { display:flex; flex-direction:column; gap:var(--space-5); min-width:0; }
+.office-journey__year-group { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
+.office-journey__year-header { display:flex; align-items:baseline; gap:var(--space-2); }
+.office-journey__year-heading { margin:0; font-size:var(--fs-h3, 1.125rem); font-weight:700; color:var(--color-text-primary); font-variant-numeric:tabular-nums; }
+.office-journey__year-count { font-size:var(--fs-caption); color:var(--color-text-secondary); }
+.office-journey__list { list-style:none; margin:0; padding:0; display:flex; flex-direction:column; }
+.office-journey__item { display:grid; grid-template-columns:126px minmax(0,1fr); gap:var(--space-3); min-width:0; }
+.office-journey__date { padding-top:10px; text-align:right; font-size:var(--fs-caption); font-weight:500; color:var(--color-text-secondary); font-variant-numeric:tabular-nums; line-height:1.4; }
+.office-journey__track { position:relative; border-left:2px solid var(--color-border); padding:0 0 var(--space-4) var(--space-4); min-width:0; }
+.office-journey__item:last-child .office-journey__track { padding-bottom:0; }
+.office-journey__marker { position:absolute; left:-6px; top:13px; width:10px; height:10px; border-radius:50%; border:2px solid var(--color-surface); background:var(--color-primary); }
+.office-journey__marker--payment { background:var(--color-primary); }
+.office-journey__marker--registration { background:var(--color-info, var(--color-primary)); }
+.office-journey__marker--correction { background:var(--color-warning, var(--color-text-secondary)); }
+.office-journey__card { display:flex; flex-direction:column; gap:6px; width:100%; min-height:44px; padding:var(--space-3) var(--space-4); border:1px solid var(--color-border); border-radius:var(--radius-md); background:var(--color-surface); color:var(--color-text-primary); text-align:left; font:inherit; cursor:pointer; transition:border-color 140ms ease, background-color 140ms ease; min-width:0; }
+.office-journey__card:hover { border-color:var(--color-primary); background:var(--color-surface-secondary); }
+.office-journey__card:focus-visible { outline:2px solid var(--color-primary); outline-offset:2px; }
+.office-journey__card-top { display:flex; align-items:flex-start; justify-content:space-between; gap:var(--space-3); min-width:0; }
+.office-journey__card-heading { display:flex; flex-direction:column; gap:5px; min-width:0; flex:1; }
+.office-journey__event-title { font-size:var(--fs-body-sm); font-weight:600; color:var(--color-text-primary); overflow-wrap:anywhere; line-height:1.4; }
+.office-journey__badges { display:flex; flex-wrap:wrap; align-items:center; gap:6px; }
+.office-journey__category-chip,
+.office-journey__meta-chip { display:inline-flex; align-items:center; padding:2px 8px; border-radius:var(--radius-sm); font-size:var(--fs-caption); line-height:1.35; border:1px solid var(--color-border); background:var(--color-surface-secondary); color:var(--color-text-secondary); }
+.office-journey__card-right { display:inline-flex; align-items:center; gap:6px; flex-shrink:0; }
+.office-journey__amount { font-size:var(--fs-body-sm); font-weight:700; color:var(--color-text-primary); font-variant-numeric:tabular-nums; white-space:nowrap; }
+.office-journey__details-cue { font-size:var(--fs-caption); font-weight:500; color:var(--color-primary); white-space:nowrap; }
+.office-journey__chevron { color:var(--color-text-secondary); flex-shrink:0; }
+.office-journey__parties,
+.office-journey__detail { margin:0; font-size:var(--fs-caption); color:var(--color-text-secondary); line-height:1.5; overflow-wrap:anywhere; }
+.office-journey__card-footer { display:flex; flex-wrap:wrap; align-items:center; justify-content:space-between; gap:var(--space-2); padding-top:4px; border-top:1px solid var(--color-border); font-size:var(--fs-caption); color:var(--color-text-secondary); }
+.office-journey__ref { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.office-journey__credit-note { color:var(--color-text-secondary); }
+.office-journey__modal-dl { display:flex; flex-direction:column; gap:var(--space-3); margin:0; }
+.office-journey__modal-row { display:flex; flex-direction:column; gap:3px; padding-bottom:var(--space-2); border-bottom:1px solid var(--color-border); min-width:0; }
+.office-journey__modal-row:last-child { border-bottom:0; padding-bottom:0; }
+.office-journey__modal-row dt { font-size:var(--fs-caption); font-weight:600; color:var(--color-text-secondary); }
+.office-journey__modal-row dd { margin:0; font-size:var(--fs-body-sm); color:var(--color-text-primary); overflow-wrap:anywhere; line-height:1.5; }
+
+@media(max-width:640px) {
+  .office-journey { padding:var(--space-4); }
+  .office-journey__item { grid-template-columns:82px minmax(0,1fr); gap:var(--space-2); }
+  .office-journey__track { padding-left:var(--space-3); }
+  .office-journey__card { padding:var(--space-3); }
+  .office-journey__card-top { flex-direction:column; gap:6px; }
+  .office-journey__card-right { align-self:flex-start; }
+}
+
+/* ==========================================================================
+   Phase 05 — Taxpayer 360 Profile 3-Band Layout (24 Canonical Fields)
+   ========================================================================== */
+.office-profile { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
+.office-profile__hero { padding:0; overflow:hidden; display:flex; flex-direction:column; }
+.office-profile__hero-top { display:flex; align-items:center; gap:var(--space-4); padding:var(--space-5); border-bottom:1px solid var(--color-border); min-width:0; }
+.office-profile__avatar { width:52px; height:52px; border-radius:var(--radius-md); background:var(--color-primary-alpha-10, var(--color-surface-secondary)); color:var(--color-primary); border:1px solid var(--color-border); display:flex; align-items:center; justify-content:center; font-size:var(--fs-body-lg); font-weight:700; flex-shrink:0; letter-spacing:0.02em; }
+.office-profile__identity-block { display:flex; flex-direction:column; gap:6px; min-width:0; flex:1; }
+.office-profile__identity-meta { display:flex; flex-wrap:wrap; align-items:center; gap:var(--space-2); }
+.office-profile__account-id { font-size:var(--fs-caption); color:var(--color-text-secondary); font-variant-numeric:tabular-nums; }
+.office-profile__source-tag { display:inline-flex; align-items:center; padding:2px 8px; border-radius:var(--radius-sm); font-size:var(--fs-caption); font-weight:500; border:1px solid var(--color-border); background:var(--color-surface-secondary); color:var(--color-text-secondary); }
+.office-profile__source-tag--verified { color:var(--color-success, var(--color-primary)); border-color:var(--color-success-border, var(--color-border)); }
+.office-profile__source-tag--unverified { color:var(--color-warning, var(--color-text-secondary)); }
+.office-profile__name-dl,
+.office-profile__tin-dl { margin:0; }
+.office-profile__name-row,
+.office-profile__tin-row { display:flex; flex-direction:column; gap:2px; min-width:0; }
+.office-profile__hero-name { margin:0; font-size:var(--fs-h3, 1.2rem); font-weight:700; color:var(--color-text-primary); line-height:1.3; overflow-wrap:anywhere; }
+.office-profile__hero-tin { padding:var(--space-4) var(--space-5); border-bottom:1px solid var(--color-border); background:var(--color-surface-secondary); }
+.office-profile__tin-value { margin:0; font-size:var(--fs-body-md); font-weight:600; color:var(--color-text-primary); font-variant-numeric:tabular-nums; }
+.office-profile__hero-bottom { padding:var(--space-4) var(--space-5); }
+.office-profile__summary-grid { display:grid; grid-template-columns:repeat(6,minmax(0,1fr)); margin:0; gap:0; }
+.office-profile__summary-grid .office-profile__field-item { padding:var(--space-1) var(--space-3); border-right:1px solid var(--color-border); border-bottom:0; }
+.office-profile__summary-grid .office-profile__field-item:first-child { padding-left:0; }
+.office-profile__summary-grid .office-profile__field-item:last-child { border-right:0; padding-right:0; }
+.office-profile__two-col { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-4); align-items:stretch; }
+.office-profile__section { padding:var(--space-5); display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
+.office-profile__section-title { margin:0; padding-bottom:var(--space-3); border-bottom:1px solid var(--color-border); font-size:var(--fs-body-md); font-weight:var(--typ-h2-weight); color:var(--color-text-primary); }
+.office-profile__detail-list { display:flex; flex-direction:column; margin:0; }
+.office-profile__detail-list .office-profile__field-item { display:grid; grid-template-columns:minmax(0,44%) minmax(0,1fr); gap:var(--space-3); padding:var(--space-3) 0; border-bottom:1px solid var(--color-border); align-items:baseline; }
+.office-profile__detail-list .office-profile__field-item:last-child { border-bottom:0; padding-bottom:0; }
+.office-profile__certificate-grid { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-4) var(--space-5); margin:0; }
+.office-profile__certificate-grid .office-profile__field-item { display:flex; flex-direction:column; gap:4px; padding-bottom:var(--space-3); border-bottom:1px solid var(--color-border); min-width:0; }
+.office-profile__field-item { min-width:0; }
+.office-profile__field-label { font-size:var(--fs-caption); font-weight:500; color:var(--color-text-secondary); line-height:1.4; }
+.office-profile__field-value { margin:0; font-size:var(--fs-body-sm); font-weight:500; color:var(--color-text-primary); overflow-wrap:anywhere; line-height:1.45; }
+.office-profile__unavailable { color:var(--color-text-secondary); font-weight:400; }
+.office-profile__protected { display:inline-flex; align-items:center; flex-wrap:wrap; gap:6px; min-width:0; }
+.office-profile__protected-value { overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
+.office-profile__protected-actions { display:inline-flex; align-items:center; gap:4px; }
+.office-profile__icon-btn { min-height:34px; min-width:34px; padding:6px; display:inline-flex; align-items:center; justify-content:center; }
+.office-profile__copied-note { font-size:var(--fs-caption); color:var(--color-success, var(--color-primary)); font-weight:500; }
+
+@media(max-width:1180px) {
+  .office-profile__summary-grid { grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-3) 0; }
+  .office-profile__summary-grid .office-profile__field-item:nth-child(3n) { border-right:0; }
+  .office-profile__summary-grid .office-profile__field-item:nth-child(3n+1) { padding-left:0; }
+  .office-profile__certificate-grid { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:860px) {
+  .office-profile__two-col { grid-template-columns:1fr; }
+}
+@media(max-width:640px) {
+  .office-profile__hero-top { padding:var(--space-4); align-items:flex-start; }
+  .office-profile__hero-tin,
+  .office-profile__hero-bottom,
+  .office-profile__section { padding:var(--space-4); }
+  .office-profile__summary-grid { grid-template-columns:repeat(2,minmax(0,1fr)); gap:var(--space-3); }
+  .office-profile__summary-grid .office-profile__field-item { border-right:0; padding:0 0 var(--space-2); border-bottom:1px solid var(--color-border); }
+  .office-profile__detail-list .office-profile__field-item { grid-template-columns:1fr; gap:4px; }
+  .office-profile__certificate-grid { grid-template-columns:1fr; gap:var(--space-3); }
+  .office-profile__icon-btn { min-height:44px; min-width:44px; }
+}
+
+/* ==========================================================================
+   Filtered Print Parity — Payment Tables, Ledger, Tax Journey, Profile
+   ========================================================================== */
+@media print {
+  .payment-module__table-card .table-card__search-wrapper,
+  .payment-module__table-card .table-card__toolbar-btn,
+  .payment-module__table-card .table-card__filter-panel,
+  .payment-module__table-card .table-card__pagination,
+  .mobile-search-filter,
+  .office-ledger__categories,
+  .office-profile__protected-actions {
+    display:none !important;
+  }
+  .payment-module__table-card .card-table__wrap {
+    overflow:visible !important;
+  }
+  .payment-module__table-card .card-table {
+    width:100% !important;
+    min-width:0 !important;
+    table-layout:auto !important;
+  }
+  .office-ledger__kpis {
+    grid-template-columns:repeat(3,minmax(0,1fr)) !important;
+  }
+  .office-journey__card,
+  .office-profile__hero,
+  .office-profile__section {
+    break-inside:avoid;
+  }
+}
+
+
