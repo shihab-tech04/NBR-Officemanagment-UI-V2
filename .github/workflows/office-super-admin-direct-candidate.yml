@@ -3,6 +3,9 @@ on:
   pull_request:
     branches: [main]
     paths:
+      - 'supabase/migrations/20261204130000_office_direct_super_admin_correction.sql'
+      - 'supabase/functions/demo-story1-office/index.ts'
+      - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeSuperAdminDirectCandidate.sql'
       - 'tests/integration/officeSuperAdminDirectAcceptance.sql'
       - '.github/workflows/office-super-admin-direct-candidate.yml'
