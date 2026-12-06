@@ -283,7 +283,13 @@ export function ContentManagementPage() {
   async function publish() {
     if (!draft || busy || analyzingPalette || mutationInFlight.current || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
-    if (paletteError) { setValidationAttempted(true); setMessage('Not published: ' + paletteError); return; }
+    if (paletteError) {
+      setValidationAttempted(true);
+      setMessage('Not published: ' + paletteError);
+      const invalidHexKey = PALETTE_KEYS.find(k => typeof draft[k] !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(draft[k] || '')) ?? PALETTE_KEYS[0];
+      document.getElementById(`cms-palette-${invalidHexKey}`)?.focus();
+      return;
+    }
     const invalidField = fields.find(field => !draft[field.key].trim() ||
         (field.max && Array.from(draft[field.key]).length > field.max));
     if (invalidField) {
@@ -336,7 +342,13 @@ export function ContentManagementPage() {
   async function save(publisherUid: string) {
     if (!cms || !draft || !publisherUid || !mutationInFlight.current || analyzingPalette || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
-    if (paletteError) { setValidationAttempted(true); setMessage('Save not completed: ' + paletteError); return; }
+    if (paletteError) {
+      setValidationAttempted(true);
+      setMessage('Save not completed: ' + paletteError);
+      const invalidHexKey = PALETTE_KEYS.find(k => typeof draft[k] !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(draft[k] || '')) ?? PALETTE_KEYS[0];
+      document.getElementById(`cms-palette-${invalidHexKey}`)?.focus();
+      return;
+    }
     const invalidField = fields.find(field => !draft[field.key].trim() || (field.max && Array.from(draft[field.key]).length > field.max));
     if (invalidField) {
       setValidationAttempted(true);
@@ -549,7 +561,7 @@ export function ContentManagementPage() {
             : !banners.length && !isNewBanner && loadError ? <div className="cms-empty-state"><p>Could not load TaxPay banners.</p><button type="button" className="cms-refresh-button" disabled={busy} onClick={() => { setInitialLoading(true); void refreshEditor(); }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button></div>
             : !banners.length && !isNewBanner ? <div className="cms-empty-state"><p>No banners available yet.</p><button type="button" className="cms-add-button" disabled={busy} onClick={addBanner}><Plus size={15} aria-hidden="true"/> Add banner</button></div>
             : null}
-          {banners.map((row, index) => <button key={row.id} type="button" className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => { if (editing && row.id !== selectedId && !window.confirm('Discard unsaved banner changes?')) return; setNewDraft(null); setSelectedId(row.id); setEditing(false); setValidationAttempted(false); setVersionConflict(null); }}>
+          {banners.map((row, index) => <button key={row.id} type="button" aria-current={selectedId === row.id ? 'true' : undefined} className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => { if (editing && row.id !== selectedId && !window.confirm('Discard unsaved banner changes?')) return; setNewDraft(null); setSelectedId(row.id); setEditing(false); setValidationAttempted(false); setVersionConflict(null); }}>
             <span className="cms-banner-item__text"><strong>{row.heading_en || '(Untitled banner)'}</strong><small>{row.service_code ? 'Service Banner' : 'Main Banner'} · Serial {index + 1}</small></span>
             <span className={`cms-status${row.published ? ' is-published' : ''}`}>{row.published ? 'Published' : 'Unpublished'}</span>
           </button>)}

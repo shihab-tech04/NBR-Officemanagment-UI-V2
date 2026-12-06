@@ -970,4 +970,34 @@ describe('verified TaxPay banner CMS', () => {
     expect(partialWarning).not.toHaveClass('cms-message--success');
   });
 
+  it('marks selected banner with aria-current, focuses invalid palette hex input on submit, and triggers zero extra CMS calls while editing or adjusting palette', async () => {
+    const { client } = makeClient(true, true, { extraBanner: true });
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+
+    const introBtn = await screen.findByRole('button', { name: /Tax payments, without the confusion/ });
+    const serviceBtn = screen.getByRole('button', { name: /Withholding tax banner/ });
+    expect(introBtn).toHaveAttribute('aria-current', 'true');
+    expect(serviceBtn).not.toHaveAttribute('aria-current');
+
+    await user.click(serviceBtn);
+    expect(serviceBtn).toHaveAttribute('aria-current', 'true');
+    expect(introBtn).not.toHaveAttribute('aria-current');
+
+    const bridgeCallsBeforeEdit = deps.bridge.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    const hexInput = screen.getByLabelText('Light background hex');
+    await user.clear(hexInput);
+    await user.type(hexInput, '#123');
+    expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforeEdit);
+
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    expect(hexInput).toHaveFocus();
+    expect(await screen.findByText(/^Not published: All four banner colors must be valid six-digit hex values/)).toHaveClass('cms-message--error');
+    expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforeEdit);
+  });
+
 });
