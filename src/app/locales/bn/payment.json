@@ -255,5 +255,19 @@
   "taxPositionNotVerified": "যাচাইকৃত করদায় ও ক্রেডিট লেজার সংযুক্ত না হওয়ায় করের অবস্থান গণনা করা যাচ্ছে না। এটি শূন্য বকেয়া বোঝায় না।",
   "ledgerNotVerified": "যাচাইকৃত কর লেজার সংযুক্ত নেই। নমুনা লেনদেন দেখতে পেমেন্ট বিভাগে যান; এগুলো কর ক্রেডিট নয়।",
   "search_taxpayers": "নাম বা টিআইএন দিয়ে করদাতা খুঁজুন",
-  "correctionsNotVerified": "এই করদাতার সঙ্গে যুক্ত যাচাইকৃত সংশোধন আবেদন এখনো নেই। অন্য প্রোফাইলের নমুনা আবেদন এখানে দেখানো হয় না।"
+  "correctionsNotVerified": "এই করদাতার সঙ্গে যুক্ত যাচাইকৃত সংশোধন আবেদন এখনো নেই। অন্য প্রোফাইলের নমুনা আবেদন এখানে দেখানো হয় না।",
+  "transactionHistory": "লেনদেনের ইতিহাস",
+  "search_taxpayer_payments": "পেমেন্ট হেড, রেফারেন্স, টিআইএন বা প্রদানকারী খুঁজুন",
+  "search_taxpayer_beneficiaries": "সুবিধাভোগী, টিআইএন, ট্যাগ বা পেমেন্ট রেফারেন্স খুঁজুন",
+  "taxpayerBeneficiariesEmpty": "এই করদাতার জন্য কোনো মিলানো সুবিধাভোগী বরাদ্দ পাওয়া যায়নি।",
+  "field_beneficiary_name": "সুবিধাভোগীর নাম",
+  "field_masked_tin": "আড়ালকৃত টিআইএন",
+  "field_relationship": "সম্পর্ক",
+  "field_tags": "ট্যাগ",
+  "field_groups": "গ্রুপ",
+  "field_associated_payments_count": "সংশ্লিষ্ট পেমেন্ট",
+  "field_latest_payment_date": "সর্বশেষ পেমেন্টের তারিখ",
+  "field_allocation_info": "বরাদ্দের বিবরণ",
+  "field_payment_references": "পেমেন্ট রেফারেন্স",
+  "field_privacy_notice": "গোপনীয়তা ও উৎসের পরিসীমা"
 }

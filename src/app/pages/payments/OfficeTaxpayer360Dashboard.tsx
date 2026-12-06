@@ -50,7 +50,7 @@ type Props={
   language:'en'|'bn';
   showSummary:boolean;
   formatCount:(n:number)=>string;
-  onViewPayments:()=>void;
+  onViewPayments:(filters:TaxpayerDashboardFilters)=>void;
   onViewCorrections:()=>void;
   onRetry:()=>void;
 };
@@ -159,7 +159,7 @@ export function OfficeTaxpayer360Dashboard({
   const certificateCount=useMemo(
     ()=>new Set(
       parents
-        .filter(p=>p.status==='SIMULATED_SUCCESS')
+        .filter(p=>p.status==='SIMULATED_SUCCESS'&&p.service!=='GIFT_TAX')
         .map(p=>recorded(p.certificateReference))
         .filter(Boolean),
     ).size,
@@ -195,7 +195,7 @@ export function OfficeTaxpayer360Dashboard({
       fullValue:undefined,
       Icon:CreditCard,
       tone:'success' as const,
-      action:onViewPayments,
+      action:()=>onViewPayments(filters),
       loading,
       subInfo:undefined,
     },

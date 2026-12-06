@@ -473,3 +473,29 @@
 @media print{
   .office-taxpayer-analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
 }
+
+/* Taxpayer 360 Payments & Beneficiaries unified tables: multi-line clarity within Office CardTable. */
+.office-taxpayer-table { display:flex; flex-direction:column; gap:var(--space-3); min-width:0; }
+.office-taxpayer-table .payment-module__section-top { align-items:center; }
+.office-taxpayer-table .payment-module__section-top .table-page__desc { margin:0; flex:1 1 320px; }
+.office-taxpayer-table .card-table__td { white-space:pre-line; overflow-wrap:anywhere; line-height:1.45; vertical-align:top; }
+.office-taxpayer-table--payments .card-table__th:nth-child(1) { width:24%; }
+.office-taxpayer-table--payments .card-table__th:nth-child(2) { width:17%; }
+.office-taxpayer-table--payments .card-table__th:nth-child(3) { width:16%; }
+.office-taxpayer-table--payments .card-table__th:nth-child(4) { width:17%; }
+.office-taxpayer-table--payments .card-table__th:nth-child(5) { width:11%; }
+.office-taxpayer-table--payments .card-table__th:nth-child(6) { width:11%; }
+.office-taxpayer-table--payments .card-table__td:nth-child(5),
+.office-taxpayer-table--payments .card-table__td:nth-child(6) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(1) { width:17%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(2) { width:11%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(3) { width:11%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(4) { width:11%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(5) { width:18%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(6) { width:18%; }
+.office-taxpayer-table--beneficiaries .card-table__th:nth-child(7) { width:11%; }
+.office-taxpayer-table--beneficiaries .card-table__td:nth-child(7) { white-space:nowrap; font-variant-numeric:tabular-nums; }
+.office-taxpayer-table .mobile-table-card__title,
+.office-taxpayer-table .mobile-table-card__identifier,
+.office-taxpayer-table .mobile-table-card__meta-value { white-space:pre-line; overflow-wrap:anywhere; }
+

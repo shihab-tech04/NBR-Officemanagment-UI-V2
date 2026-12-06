@@ -255,5 +255,19 @@
   "taxPositionNotVerified": "Tax position cannot be calculated until a verified liability and credit ledger is connected. No zero balance is implied.",
   "ledgerNotVerified": "A verified tax ledger is not connected. Open Payments to inspect linked sample transactions; they do not establish tax credits.",
   "search_taxpayers": "Search by taxpayer name or TIN",
-  "correctionsNotVerified": "No verified correction cases are linked to this taxpayer yet. Example cases from other profiles are deliberately excluded."
+  "correctionsNotVerified": "No verified correction cases are linked to this taxpayer yet. Example cases from other profiles are deliberately excluded.",
+  "transactionHistory": "Transaction history",
+  "search_taxpayer_payments": "Search payment head, reference, TIN or payer",
+  "search_taxpayer_beneficiaries": "Search beneficiary, TIN, tag or payment reference",
+  "taxpayerBeneficiariesEmpty": "No reconciled beneficiary allocations were found for this taxpayer.",
+  "field_beneficiary_name": "Beneficiary name",
+  "field_masked_tin": "Masked TIN",
+  "field_relationship": "Relationship",
+  "field_tags": "Tags",
+  "field_groups": "Groups",
+  "field_associated_payments_count": "Associated payments",
+  "field_latest_payment_date": "Latest payment date",
+  "field_allocation_info": "Allocation breakdown",
+  "field_payment_references": "Payment references",
+  "field_privacy_notice": "Privacy & source scope"
 }

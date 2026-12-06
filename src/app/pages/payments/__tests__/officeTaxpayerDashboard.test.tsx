@@ -256,6 +256,7 @@ describe('Taxpayer 360 Dashboard model and presentation',()=>{
 
     fireEvent.click(cards[1]);
     expect(onViewPayments).toHaveBeenCalledTimes(1);
+    expect(onViewPayments).toHaveBeenCalledWith(emptyTaxpayerDashboardFilters);
     fireEvent.click(cards[3]);
     expect(onViewCorrections).toHaveBeenCalledTimes(1);
 
@@ -474,5 +475,62 @@ describe('Taxpayer 360 Dashboard model and presentation',()=>{
     const taxpayerLink=within(nav).getByRole('link',{name:'Taxpayer 360'});
     expect(taxpayerLink).toHaveAttribute('href','/payments/taxpayer-360');
     expect(within(nav).getByText('Md. Arif Rahman')).toBeInTheDocument();
+  });
+
+  it('excludes GIFT_TAX from Certificate References and forwards active filters on Total Transactions click',()=>{
+    const onViewPayments=vi.fn();
+    const payments:StoryPayment[]=[
+      ...makePayments(),
+      {
+        id:'pay-gift-tax',
+        service:'GIFT_TAX',
+        amountMinor:25000,
+        status:'SIMULATED_SUCCESS',
+        createdAt:'2026-10-14T10:00:00Z',
+        certificateReference:'GIFT-CERT-IGNORED',
+        details:{
+          payerId:'user1',
+          payerTin:TIN_A,
+          payerMode:'SELF',
+          assessmentYear:'2026-27',
+        },
+      },
+    ];
+    const {container}=renderWithApp(
+      <OfficeTaxpayer360Dashboard
+        tin={TIN_A}
+        accountId="user1"
+        payments={payments}
+        loading={false}
+        error=""
+        correctionQueue={correctionQueue}
+        correctionLoading={false}
+        correctionError=""
+        language="en"
+        showSummary
+        formatCount={n=>String(n)}
+        onViewPayments={onViewPayments}
+        onViewCorrections={()=>{}}
+        onRetry={()=>{}}
+      />,
+    );
+    const cards=container.querySelectorAll('.office-ref-kpis--four .stat-card');
+    // Still 2 certificates (pay-own-return & pay-combined-mixed), GIFT_TAX excluded
+    expect(cards[2]).toHaveAttribute('aria-label','Certificate References: 2');
+
+    // Filter by ADVANCE_TAX then click Total Transactions KPI card
+    fireEvent.click(screen.getByRole('button',{name:/Filter/}));
+    const filterPanel=document.getElementById('office-taxpayer-filters')!;
+    fireEvent.mouseDown(within(filterPanel).getByLabelText('Tax Service'));
+    fireEvent.click(within(screen.getByRole('listbox')).getByRole('option',{name:'Advance Tax'}));
+    fireEvent.click(within(filterPanel).getByRole('button',{name:'Apply filters'}));
+    fireEvent.click(cards[1]);
+    expect(onViewPayments).toHaveBeenCalledWith({
+      year:'',
+      service:'ADVANCE_TAX',
+      head:'',
+      from:'',
+      to:'',
+    });
   });
 });
