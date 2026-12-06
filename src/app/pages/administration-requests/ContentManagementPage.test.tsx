@@ -682,4 +682,134 @@ describe('verified TaxPay banner CMS', () => {
     expect(deps.bridge.mock.calls.filter(([action])=>action==='publish-banner')).toHaveLength(0);
   });
 
+  it('supports ARIA tabpanel semantics and arrow-key tab switching between Banner and Site Logo', async () => {
+    const { client } = makeClient(true);
+    const baseFrom = client.from;
+    client.from = vi.fn((table: string) => {
+      if (table === 'taxpay_site_logo') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              single: vi.fn(async () => ({
+                data: { id: 'primary', image_path: null, image_width: null, image_height: null, version: 9, updated_at: '2026-10-29T00:00:00Z' },
+                error: null,
+              })),
+            })),
+          })),
+        } as unknown as ReturnType<typeof baseFrom>;
+      }
+      return baseFrom();
+    }) as typeof client.from;
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+    const bannerTab = await screen.findByRole('tab', { name: 'Banner' });
+    const logoTab = screen.getByRole('tab', { name: 'Site Logo' });
+    expect(bannerTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', bannerTab.id);
+
+    bannerTab.focus();
+    await user.keyboard('{ArrowRight}');
+    expect(logoTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('tabpanel')).toHaveAttribute('aria-labelledby', logoTab.id);
+    expect(await screen.findByRole('heading', { name: 'Public footer' })).toBeInTheDocument();
+
+    await user.keyboard('{ArrowLeft}');
+    expect(bannerTab).toHaveAttribute('aria-selected', 'true');
+    expect(screen.getByRole('region', { name: 'Banner list' })).toBeInTheDocument();
+  });
+
+  it('shows retry UI when initial banner load fails and empty state when zero banners exist', async () => {
+    const { client } = makeClient(true);
+    let phase: 'fail' | 'empty' = 'fail';
+    client.from = vi.fn(() => ({
+      select: vi.fn(() => {
+        const q: Record<string, unknown> = {};
+        q.order = vi.fn(() => q);
+        q.eq = vi.fn(() => q);
+        q.then = (onFulfilled: (v: unknown) => unknown) => Promise.resolve(
+          phase === 'fail' ? { data: null, error: new Error('Network unavailable') } : { data: [], error: null },
+        ).then(onFulfilled);
+        return q;
+      }),
+    }));
+    deps.createClient.mockReturnValue(client);
+    const baseBridge = deps.bridge.getMockImplementation()!;
+    deps.bridge.mockImplementation(async (action: string, fields?: Record<string, unknown>, files?: Record<string, File | null>) => {
+      if (action === 'list-banners') {
+        if (phase === 'fail') throw new Error('Network unavailable');
+        return { banners: [] };
+      }
+      return baseBridge(action, fields, files);
+    });
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+    expect(await screen.findByText('Could not load TaxPay banners.')).toBeInTheDocument();
+    phase = 'empty';
+    await user.click(screen.getAllByRole('button', { name: 'Retry' })[0]);
+    expect(await screen.findByText('No banners available yet.')).toBeInTheDocument();
+    expect(screen.getByText('Select a banner or add a new banner to begin.')).toBeInTheDocument();
+  });
+
+  it('groups fields, tags Bangla inputs, shows inline required validation, dirty state, manual hex inputs, and safe blue action', async () => {
+    const { client } = makeClient(true);
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+    await screen.findByRole('button', { name: 'Edit banner' });
+    expect(screen.getByRole('heading', { name: 'Desktop content' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Mobile content' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Button label' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+
+    const headingEn = screen.getByLabelText('Desktop heading · English');
+    const headingBn = screen.getByLabelText('Desktop heading · বাংলা');
+    expect(headingEn).toHaveAttribute('lang', 'en');
+    expect(headingBn).toHaveAttribute('lang', 'bn');
+
+    await user.clear(headingEn);
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    expect(await screen.findByText('This field is required.')).toBeInTheDocument();
+    expect(headingEn).toHaveAttribute('aria-invalid', 'true');
+
+    await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    const hexInput = screen.getByLabelText('Light background hex');
+    expect(hexInput).toHaveValue('#EAF2FF');
+    await user.clear(hexInput);
+    await user.type(hexInput, '#f0f7ff');
+    expect(hexInput).toHaveValue('#F0F7FF');
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
+  });
+
+  it('exposes Match colors to current image when only mobile artwork is saved', async () => {
+    const { client } = makeClient(false);
+    const baseFrom = client.from;
+    client.from = vi.fn(() => ({
+      select: vi.fn(() => {
+        const q: Record<string, unknown> = {};
+        q.order = vi.fn(() => q);
+        q.then = (onFulfilled: (v: unknown) => unknown) => Promise.resolve({
+          data: [{ ...row(), desktop_image_path: null, mobile_image_path: 'banners/intro/mobile.png' }],
+          error: null,
+        }).then(onFulfilled);
+        return q;
+      }),
+    }));
+    expect(baseFrom).toBeDefined();
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+    await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    expect(screen.getByRole('button', { name: 'Match colors to current image' })).toBeEnabled();
+  });
+
 });

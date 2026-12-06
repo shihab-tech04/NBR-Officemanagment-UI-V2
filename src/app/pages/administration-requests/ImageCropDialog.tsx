@@ -156,13 +156,13 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
       {bitmap ? <canvas ref={canvasRef} width={PREVIEW_WIDTH} height={previewHeight} aria-label={`${title} crop preview. Drag to reposition.`}
         onPointerDown={startDrag} onPointerMove={drag} onPointerUp={() => { dragging.current = null; }}
         onPointerCancel={() => { dragging.current = null; }} /> :
-        <p>{error || 'Loading image preview…'}</p>}
+        <p>{error ? 'Image preview unavailable.' : 'Loading image preview…'}</p>}
     </div>
     <div className="cms-crop__controls">
-      <label>Zoom <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap}/><span>{Math.round(zoom * 100)}%</span></label>
-      <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap}/></label>
-      <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap}/></label>
-      <label>Save as <select value={outputType} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>
+      <label>Zoom <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(zoom * 100)}%</span></label>
+      <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panX * 100)}%</span></label>
+      <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panY * 100)}%</span></label>
+      <label>Save as <select value={outputType} disabled={!bitmap || processing} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>
     </div>
     {error && <p className="cms-crop__error" role="alert">{error}</p>}
   </AppModal>;

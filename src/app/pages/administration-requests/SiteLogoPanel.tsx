@@ -33,15 +33,25 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
   const [selected, setSelected] = useState<LogoFile | null>(null);
   const [cropSource, setCropSource] = useState<File | null>(null);
   const [pendingUrl, setPendingUrl] = useState<string | null>(null);
+  const [loading, setLoading] = useState(Boolean(cms));
+  const [loadError, setLoadError] = useState('');
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [restoreRequested, setRestoreRequested] = useState(false);
 
   const refresh = useCallback(async () => {
-    if (!cms) return;
-    const { data, error } = await cms.from('taxpay_site_logo').select('*').eq('id', 'primary').single();
-    if (error) throw error;
-    setRecord(data as SiteLogoRecord);
+    if (!cms) { setLoading(false); return; }
+    setLoadError('');
+    try {
+      const { data, error } = await cms.from('taxpay_site_logo').select('*').eq('id', 'primary').single();
+      if (error) throw error;
+      setRecord(data as SiteLogoRecord);
+    } catch (error) {
+      setLoadError((error as Error).message || 'Unable to load site logo.');
+      throw error;
+    } finally {
+      setLoading(false);
+    }
   }, [cms]);
 
   useEffect(() => {
@@ -124,8 +134,12 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
       setMessage('Logo saved to SQL and verified in the public TaxPay logo feed.');
     } catch (error) {
       if (committed) void refresh().catch(() => {});
+      const detail = (error as Error).message;
+      const conflictHint = !committed && /another session|version|PT409|409/i.test(detail)
+        ? ' Your cropped logo is preserved. Use Refresh to load the latest saved version before publishing again.'
+        : '';
       setMessage((committed ? 'Logo saved to SQL; public verification incomplete: ' : 'Logo not published: ') +
-        (error as Error).message);
+        detail + conflictHint);
     } finally { setBusy(false); }
   }
 
@@ -162,25 +176,44 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
     ? `${selected.width} × ${selected.height} px (new)`
     : record?.image_path ? `${record.image_width ?? '—'} × ${record.image_height ?? '—'} px`
       : 'Current Korbritto brand (1469 × 496 px)';
+  const messageTone = !message ? ''
+    : /verified in the public TaxPay logo feed|restored and verified on public TaxPay/i.test(message) ? ' cms-message--success'
+    : /incomplete|no active TaxPay publishing access|another session|version|PT409/i.test(message) ? ' cms-message--warning'
+    : ' cms-message--error';
 
   return <section className="cms-panel cms-logo" aria-label="Site Logo">
     <div className="cms-panel__heading">
       <div><h2>Site Logo</h2><p>Preview the logo in the public header, footer, and taxpayer navigation.</p></div>
       <div className="cms-editor__header-actions">
-        <button type="button" aria-label="Refresh site logo" title="Refresh" onClick={() => void refresh().catch(error => setMessage((error as Error).message))}><RefreshCcw size={17}/></button>
-        {record && !editing && <button type="button" className="cms-edit-button" onClick={() => { setEditing(true); setMessage(''); }}><Pencil size={16}/> Edit logo</button>}
+        {record && <span className="cms-status">v{record.version}</span>}
+        <button type="button" aria-label="Refresh site logo" title="Refresh" disabled={busy} onClick={() => {
+          setMessage('');
+          void refresh().catch(error => setMessage((error as Error).message));
+        }}><RefreshCcw size={17} aria-hidden="true"/></button>
+        {record && !editing && <button type="button" className="cms-edit-button" disabled={busy} onClick={() => { setEditing(true); setMessage(''); }}><Pencil size={16} aria-hidden="true"/> Edit logo</button>}
       </div>
     </div>
-    {!cms ? <p>Content service configuration is unavailable.</p> : <>
+    {!cms ? <div className="cms-empty-state"><p>Content service configuration is unavailable.</p></div>
+      : loading && !record ? <p role="status">Loading site logo…</p>
+      : !record && loadError ? <div className="cms-empty-state">
+          <p>Could not load the current TaxPay site logo.</p>
+          <button type="button" className="cms-refresh-button" disabled={busy} onClick={() => {
+            setLoading(true);
+            setMessage('');
+            void refresh().catch(error => setMessage((error as Error).message));
+          }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button>
+        </div>
+      : <>
       <div className="cms-logo__canvas">
         <h3>{editing && selected ? 'New logo preview (not yet published)' : 'Current TaxPay logo'}</h3>
         <div className="cms-logo__image"><LogoPreviewImage src={displayUrl} alt="Korbritto TaxPay logo preview" /></div>
         <p>Source image: {dimensions}</p>
-        {!record?.image_path && !(editing && selected) && <p>Showing the current Korbritto brand used by TaxPay when SQL has no uploaded logo.</p>}
+        {record && !record.image_path && !(editing && selected) && <p>Showing the current Korbritto brand used by TaxPay when SQL has no uploaded logo.</p>}
       </div>
       <div className="cms-logo__placement-grid">
         <div className="cms-logo__placement"><h3>Desktop header</h3><div className="cms-logo__slot cms-logo__slot--desktop"><LogoPreviewImage src={displayUrl} alt="Desktop header logo preview" /></div><p>154 × 52 px slot</p></div>
         <div className="cms-logo__placement"><h3>Mobile header</h3><div className="cms-logo__slot cms-logo__slot--mobile"><LogoPreviewImage src={displayUrl} alt="Mobile header logo preview" /></div><p>122 × 42 px slot</p></div>
+        <div className="cms-logo__placement"><h3>Public footer</h3><div className="cms-logo__slot cms-logo__slot--footer"><LogoPreviewImage src={displayUrl} alt="Public footer logo preview" /></div><p>120 × 40 px slot</p></div>
         <div className="cms-logo__placement"><h3>Taxpayer sidebar</h3><div className="cms-logo__slot cms-logo__slot--sidebar"><LogoPreviewImage src={displayUrl} alt="Taxpayer sidebar logo preview" /></div><p>164 × 58 px slot</p></div>
       </div>
       {editing && <>
@@ -188,7 +221,7 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
           Your logo is an unpublished preview until Publish to TaxPay confirms the saved image in SQL.
         </p>}
         <div className="cms-logo__upload-area">
-          <label className="cms-upload-label"><UploadCloud size={16}/> Upload / replace logo
+          <label className="cms-upload-label"><UploadCloud size={16} aria-hidden="true"/> Upload / replace logo
             <input type="file" accept={IMAGE_FILE_ACCEPT} disabled={busy} onChange={event => {
               const file = event.target.files?.[0] || null;
               event.target.value = '';
@@ -198,13 +231,13 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
           <p>PNG, JPG or JPEG only · Crop to 1469 × 496 px · Max 5 MB. PNG preserves transparency. The current blue design remains until you save.</p>
         </div>
         <div className="cms-actions"><div className="cms-actions__main">
-          <button type="button" className="cms-primary" disabled={busy || !selected} onClick={publish}><Save size={16}/> {busy ? 'Publishing…' : 'Publish to TaxPay'}</button>
+          <button type="button" className="cms-primary" disabled={busy || !selected} onClick={publish}><Save size={16} aria-hidden="true"/> {busy ? 'Publishing…' : 'Publish to TaxPay'}</button>
           {record?.image_path && <button type="button" disabled={busy || !canPublish} onClick={() => setRestoreRequested(true)}>Restore original logo</button>}
           <button type="button" disabled={busy} onClick={cancel}>Cancel</button>
         </div></div>
       </>}
     </>}
-    {message && <p className="cms-message" role="status">{message}</p>}
+    {message && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
     {restoreRequested && <SConfirmModal title="Restore original Korbritto logo"
       message="Restore the approved Korbritto logo across TaxPay? The current uploaded logo will be replaced."
       confirmLabel="Restore original logo" onClose={() => setRestoreRequested(false)}

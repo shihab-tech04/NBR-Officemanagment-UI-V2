@@ -130,4 +130,12 @@ describe('CMS preview is faithful to the TaxPay persisted palette', () => {
     expect(preview.getAttribute('style')).toContain('--preview-body: '+fallback[2]);
     expect(preview.getAttribute('style')).toContain('--preview-outline: '+fallback[3]);
   });
+
+  it('keeps mobile media background-layered and isolates Home 2 styles from legacy fixed-left overrides', () => {
+    const previewCss = readFileSync(resolve(process.cwd(), 'src/styles/office-taxpay-hero-preview.css'), 'utf8');
+    const cmsCss = readFileSync(resolve(process.cwd(), 'src/styles/content-management.css'), 'utf8');
+    expect(previewCss).toContain('.cms-theme-preview--mobile[data-preview-action-count="2"] .cms-theme-preview__media {position:absolute;inset:0;width:100%;height:100%;}');
+    expect(previewCss).toContain('.cms-theme-preview[data-fixed-left="true"][data-preview-action-count="2"] .cms-theme-preview__actions');
+    expect(cmsCss).toContain(':not([data-preview-action-count="2"])');
+  });
 });
