@@ -229,6 +229,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const [previewAccounts,setPreviewAccounts] = useState<OfficePreviewTaxpayer[]>([]);
   const [previewLoading,setPreviewLoading] = useState(false);
   const [previewError,setPreviewError] = useState('');
+  const [previewRefreshKey,setPreviewRefreshKey] = useState(0);
   useEffect(()=>{
     if(current!=='taxpayer-360'){setPreviewAccounts([]);setPreviewError('');return;}
     let active=true,inFlight=false;
@@ -250,7 +251,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     window.addEventListener('focus',onFocus);
     document.addEventListener('visibilitychange',onVisible);
     return()=>{active=false;window.clearInterval(timer);window.removeEventListener('focus',onFocus);document.removeEventListener('visibilitychange',onVisible);};
-  },[current]);
+  },[current,previewRefreshKey]);
   const {profiles:registrationProfiles,loading:registrationLoading,error:registrationError}=
     useOfficeTaxpayerRegistrationCache(current==='taxpayer-360');
   const [analyticsTab,setAnalyticsTab] = useState('insights');
@@ -746,9 +747,14 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     {registrationLoading&&<p role="status" className="table-page__desc">{i18n.resolvedLanguage?.startsWith('bn')?'প্রোফাইল লোড হচ্ছে…':'Loading taxpayer profiles…'}</p>}
     {registrationError&&<p role="alert" className="table-page__desc">{registrationError}</p>}
     {previewLoading&&<p role="status" className="table-page__desc">{bnPreview?'করদাতাদের তালিকা লোড হচ্ছে…':'Loading all 30 Taxpayer accounts…'}</p>}
-    {previewError&&<p role="alert" className="table-page__desc">{previewError}</p>}
+    {previewError&&<div>
+      <p role="alert" className="table-page__desc">{bnPreview?'করদাতাদের তালিকা লোড করা যায়নি।':'Could not load the taxpayer directory.'}</p>
+      <SecondaryButton size="sm" disabled={previewLoading} onClick={()=>setPreviewRefreshKey(value=>value+1)}>
+        {bnPreview?'করদাতাদের তালিকা আবার লোড করুন':'Retry taxpayer directory'}
+      </SecondaryButton>
+    </div>}
     {!previewLoading&&!previewError&&previewAccounts.length!==30&&<p role="alert" className="table-page__desc">{bnPreview?'করদাতা তালিকা অসম্পূর্ণ।':'Taxpayer directory incomplete.'}</p>}
-    <PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={[...verifiedDirectoryRows,...taxpayerAccounts]}
+    {(!previewError||verifiedDirectoryRows.length>0)&&<PaymentRecordList kind="taxpayers" title={t('taxpayerRegister')} rows={[...verifiedDirectoryRows,...taxpayerAccounts]}
       search={{value:location.state?.directoryQuery??'',onChange:directoryQuery=>
         updateDirectory(directoryQuery,{...directoryPosition,page:1})}}
       position={{value:directoryPosition,onChange:position=>updateDirectory(location.state?.directoryQuery??'',position)}}
@@ -758,7 +764,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         {type:'col',col:{key:'records',label:t('linkedPaymentRecords'),truncate:'normal'}},
         {type:'col',col:{key:'last_activity',label:t('colDate'),truncate:'normal'}}
       ]} mobileMapping={{primary:'taxpayer_name',identifier:'tin',meta:['records'],date:'last_activity'}}
-      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.key??'')),{state:{fromTaxpayerDirectory:true}})}/>
+      onOpen={record=>navigate('/payments/taxpayer-360/'+encodeURIComponent(String(record.key??'')),{state:{fromTaxpayerDirectory:true}})}/>}
   </> : <>
     <SecondaryButton size="sm" onClick={()=>{
       if(location.state?.fromTaxpayerDirectory)void navigate(-1);

@@ -174,15 +174,20 @@ test('mobile transaction cards have an explicit View Details action', async({pag
 });
 
 test('Taxpayer directory restores a TIN search after viewing a profile',async({page})=>{
-  await page.route('**/rest/v1/sim_payment_users?*',route=>route.fulfill({json:Array.from({length:30},(_,index)=>{
+  let available=false;
+  await page.route('**/rest/v1/sim_payment_users?*',route=>available?route.fulfill({json:Array.from({length:30},(_,index)=>{
     const number=index+1;
     const role=number===3||(number>10&&number%7===0)?'WITHHOLDING_AGENT'
       :number===2||(number>10&&number%5===0)?'TAXPAYER_CORPORATE'
       :'TAXPAYER_INDIVIDUAL';
     return {id:'user'+number,role_code:role};
-  })}));
+  })}):route.fulfill({status:503,json:{message:'Preview unavailable'}}));
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/payments/taxpayer-360');
+  await expect(page.getByText('Could not load the taxpayer directory.')).toBeVisible();
+  await expect(page.getByRole('region',{name:'Taxpayers'})).toHaveCount(0);
+  available=true;
+  await page.getByRole('button',{name:'Retry taxpayer directory'}).click();
   const tin='9000000000030';
   const search=page.getByRole('searchbox',{name:'Search by taxpayer name or TIN'});
   const directory=page.getByRole('region',{name:'Taxpayers'});
