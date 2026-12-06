@@ -76,6 +76,7 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
   it('makes zero automatic logo reads after initialization, including remount after 24 hours', async () => {
     const cms = logoCms();
     const channel = vi.spyOn(cms.client, 'channel');
+    const visibility = vi.spyOn(document, 'visibilityState', 'get').mockReturnValue('visible');
     const start = Date.now();
     const clock = vi.spyOn(Date, 'now').mockReturnValue(start);
     let view = render(<SiteLogoPanel cms={cms.client}/>);
@@ -90,7 +91,11 @@ describe('Site Logo Office-authenticated publishing and Korbritto parity',()=>{
       await screen.findByRole('button', { name: 'Edit logo' });
       expect(cms.from).toHaveBeenCalledTimes(1);
       expect(channel).not.toHaveBeenCalled();
-    } finally { view.unmount(); clock.mockRestore(); channel.mockRestore(); }
+      view.unmount();
+      clock.mockReturnValue(start + 48 * 60 * 60_000);
+      await act(async () => { window.dispatchEvent(new Event('focus')); });
+      expect(cms.from).toHaveBeenCalledTimes(1);
+    } finally { view.unmount(); channel.mockRestore(); visibility.mockRestore(); clock.mockRestore(); }
   });
   it('falls back to approved brand on image-load error',async()=>{
     const user=userEvent.setup();const cms=logoCms();render(<SiteLogoPanel cms={cms.client} canPublish/>);
