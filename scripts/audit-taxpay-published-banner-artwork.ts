@@ -116,9 +116,13 @@ try{
     if(ids.length!==banners.length||new Set(ids).size!==banners.length)
       throw Error('Unexpected live carousel IDs at '+width+'px');
     const observed=[];
-    const frame=slider.getByRole('region',{name:'Tax payment service banners'});
+    const frame=slider.getByRole('region',{
+      name:/^(Tax payment service banners|কর পরিশোধের সেবা ব্যানার)$/,
+    });
     for(let index=0;index<ids.length;index++){
-      await slider.getByRole('button',{name:'Go to slide '+(index+1),exact:true}).click();
+      const position=index+1;
+      const slideName=new RegExp(`^(Go to slide |স্লাইড )${position}$`);
+      await slider.getByRole('button',{name:slideName}).click();
       const layer=layers.nth(index);
       await layer.locator('img').waitFor({state:'visible',timeout:15000});
       await page.waitForFunction(({id})=>{
