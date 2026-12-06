@@ -471,4 +471,27 @@ export function buildLedgerCorrectionsProjection(
   });
 }
 
+/**
+ * Match joint assessment-year + payment-head filters against the SAME allocation tuple,
+ * consistent with PaymentRecordList and Phase 03 Taxpayer 360 tables.
+ */
+export function matchesJointAllocation(
+  row: TableRow,
+  filters: Record<string, string>,
+): boolean {
+  const wantedYear = (filters.assessment_year || '').trim().replace(/–/g, '-');
+  const wantedHead = (filters.head || '').trim();
+  const checkJoint = Boolean(
+    wantedYear &&
+      wantedYear !== 'All' &&
+      wantedYear !== 'ALL' &&
+      wantedHead &&
+      wantedHead !== 'All' &&
+      wantedHead !== 'ALL',
+  );
+  if (!checkJoint) return true;
+  if (typeof row.__allocation_tuples !== 'string') return true;
+  return row.__allocation_tuples.split('|').includes(`${wantedYear}::${wantedHead}`);
+}
+
 export { resolveTaxpayer360TransactionRow };

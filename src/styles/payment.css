@@ -517,6 +517,7 @@
    ========================================================================== */
 .office-ledger { display:flex; flex-direction:column; gap:var(--space-4); min-width:0; }
 .office-ledger__kpis { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:var(--space-4); }
+.office-ledger__kpis .stat-card__sub-info { white-space:normal; overflow:visible; text-overflow:unset; line-height:1.4; }
 .office-ledger__coverage { margin:0; padding:var(--space-3) var(--space-4); border-radius:var(--radius-md); border:1px solid var(--color-border); background:var(--color-surface-secondary); font-size:var(--fs-caption); color:var(--color-text-secondary); line-height:1.5; }
 .office-ledger__categories { overflow-x:auto; max-width:100%; }
 .office-ledger__date-alert { margin:0; padding:var(--space-2) var(--space-4); font-size:var(--fs-caption); font-weight:500; color:var(--color-error, #b91c1c); background:var(--color-error-bg, var(--color-surface-secondary)); border-top:1px solid var(--color-border); }
@@ -528,10 +529,25 @@
 .office-ledger__detail-item dt { font-size:var(--fs-caption); color:var(--color-text-secondary); font-weight:500; }
 .office-ledger__detail-item dd { margin:0; font-size:var(--fs-body-sm); color:var(--color-text-primary); overflow-wrap:anywhere; font-variant-numeric:tabular-nums; }
 .office-ledger__detail-note { margin:var(--space-4) 0 0; padding-top:var(--space-3); border-top:1px solid var(--color-border); }
-.office-taxpayer-table--ledger .card-table__td { white-space:pre-line; overflow-wrap:anywhere; vertical-align:top; font-variant-numeric:tabular-nums; }
+.office-taxpayer-table--ledger .card-table__table { table-layout:auto; width:100%; min-width:100%; }
+.office-taxpayer-table--ledger .card-table__th { white-space:nowrap; }
+.office-taxpayer-table--ledger .card-table__td { white-space:nowrap; vertical-align:middle; font-variant-numeric:tabular-nums; }
+.office-taxpayer-table--ledger .card-table__td:nth-child(1),
+.office-taxpayer-table--ledger .card-table__td:nth-child(5) { white-space:normal; min-width:128px; }
+.office-taxpayer-table--ledger .card-table__td:last-child,
+.office-taxpayer-table--ledger .card-table__th:last-child { white-space:nowrap; width:1%; }
 
 @media(max-width:1024px) {
   .office-ledger__kpis { grid-template-columns:repeat(2,minmax(0,1fr)); }
+}
+@media(max-width:768px) {
+  /* Keep Refresh in row 1 col 2 on mobile so it never overlaps Filter in row 2 col 2 (beats globals.css 4-class selector). */
+  .office-ledger .payment-module__table-card .table-card__toolbar .table-card__toolbar-btn.office-ledger__refresh-btn {
+    grid-column:2;
+    grid-row:1;
+    justify-self:end;
+    align-self:center;
+  }
 }
 @media(max-width:640px) {
   .office-ledger__kpis { grid-template-columns:1fr; }
@@ -670,10 +686,13 @@
   .office-profile__protected-actions {
     display:none !important;
   }
-  .payment-module__table-card .card-table__wrap {
+  .payment-module__table-card {
     overflow:visible !important;
   }
-  .payment-module__table-card .card-table {
+  .payment-module__table-card .card-table__wrapper {
+    overflow:visible !important;
+  }
+  .payment-module__table-card .card-table__table {
     width:100% !important;
     min-width:0 !important;
     table-layout:auto !important;

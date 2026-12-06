@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { Eye, Filter, Download, Printer } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { AppSearchField } from '../../components/forms/AppSearchField';
@@ -65,7 +66,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const [isPrinting, setIsPrinting] = useState(false);
 
   useEffect(() => {
-    const onBeforePrint = () => setIsPrinting(true);
+    const onBeforePrint = () => flushSync(() => setIsPrinting(true));
     const onAfterPrint = () => setIsPrinting(false);
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
@@ -74,6 +75,15 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
       window.removeEventListener('afterprint', onAfterPrint);
     };
   }, []);
+
+  const handlePrint = () => {
+    flushSync(() => setIsPrinting(true));
+    try {
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
+  };
 
   const dateInvalid = Boolean(draftFilters.from && draftFilters.to && draftFilters.from > draftFilters.to);
   const effectiveFilters = useMemo<FilterDef[]>(() => {
@@ -197,7 +207,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
           <Filter size={13} aria-hidden="true"/>{t('filters')}
         </button>}
         <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--download" disabled={filtered.length===0} onClick={()=>downloadPaymentTableCsv(exportKind??kind,overview?.exportColumns??columns,filtered)}><Download size={13} aria-hidden="true"/>{tc('actions.export')}</button>
-        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--print" onClick={()=>window.print()}><Printer size={13} aria-hidden="true"/>{tc('actions.print')}</button>
+        <button type="button" className="table-card__toolbar-btn table-card__toolbar-btn--print" onClick={handlePrint}><Printer size={13} aria-hidden="true"/>{tc('actions.print')}</button>
       </div>
       {isDesktop && showFilters && effectiveFilters.length > 0 && <div className="table-card__filter-panel"><FilterPanel filters={effectiveFilters} values={draftFilters} onChange={change} onApply={apply} onReset={reset} applyDisabled={dateInvalid}/></div>}
       <AppliedFilterChips inCard values={applied} filters={filters} onClear={reset}/>

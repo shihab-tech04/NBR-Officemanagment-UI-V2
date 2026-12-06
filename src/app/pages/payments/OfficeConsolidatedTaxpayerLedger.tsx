@@ -1,4 +1,5 @@
 import { useContext, useEffect, useMemo, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ReactReduxContext } from 'react-redux';
 import { useTranslation } from 'react-i18next';
 import {
@@ -10,7 +11,6 @@ import {
   Printer,
   RefreshCw,
   ShieldAlert,
-  ShieldCheck,
 } from 'lucide-react';
 import { ResponsiveTable } from '../../components/tables/ResponsiveTable';
 import { AppModal } from '../../components/modals/AppModal';
@@ -47,6 +47,7 @@ import {
   ledgerCategoryLabel,
   ledgerEntryKindLabel,
   ledgerFinancialStatusLabel,
+  matchesJointAllocation,
   resolveTaxpayer360TransactionRow,
   selectLedgerLinesForCategory,
   sortLedgerRows,
@@ -178,7 +179,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
   const [isPrinting, setIsPrinting] = useState(false);
 
   useEffect(() => {
-    const onBeforePrint = () => setIsPrinting(true);
+    const onBeforePrint = () => flushSync(() => setIsPrinting(true));
     const onAfterPrint = () => setIsPrinting(false);
     window.addEventListener('beforeprint', onBeforePrint);
     window.addEventListener('afterprint', onAfterPrint);
@@ -389,9 +390,6 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
         };
       }
       const search = query.trim().toLocaleLowerCase();
-      const wantedYear = (appliedFilters.assessment_year || '').trim().replace(/–/g, '-');
-      const wantedHead = (appliedFilters.head || '').trim();
-      const checkJoint = Boolean(wantedYear && wantedYear !== 'All' && wantedHead && wantedHead !== 'All');
       const matchedRows = appliedDateInvalid
         ? []
         : paymentLifecycleFiltered.rows.filter(row => {
@@ -411,12 +409,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
             if (!Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v))) {
               return false;
             }
-            if (checkJoint && typeof row.__allocation_tuples === 'string') {
-              if (!row.__allocation_tuples.split('|').includes(`${wantedYear}::${wantedHead}`)) {
-                return false;
-              }
-            }
-            return true;
+            return matchesJointAllocation(row, appliedFilters);
           });
       const filterDefs = paymentLifecycleFiltered.filters.map(f =>
         f.key === 'to' && draftDateInvalid
@@ -482,7 +475,10 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
             ) {
               return false;
             }
-            return Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v));
+            if (!Object.entries(appliedFilters).every(([k, v]) => paymentFilterMatches(row, k, v))) {
+              return false;
+            }
+            return matchesJointAllocation(row, appliedFilters);
           });
       const filterDefs = correctionsProjection.filters.map(f =>
         f.key === 'to' && draftDateInvalid
@@ -687,14 +683,12 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
   };
 
   const handlePrint = () => {
-    setIsPrinting(true);
-    window.setTimeout(() => {
-      try {
-        window.print();
-      } finally {
-        setIsPrinting(false);
-      }
-    }, 0);
+    flushSync(() => setIsPrinting(true));
+    try {
+      window.print();
+    } finally {
+      setIsPrinting(false);
+    }
   };
 
   // Standalone non-Taxpayer-360 view without a valid 12-digit TIN fails closed immediately.
@@ -809,21 +803,14 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
           }
         />
         <StatCard
-          icon={overview?.hasVerifiedCredit ? ShieldCheck : ShieldAlert}
-          tone={overview?.hasVerifiedCredit ? 'success' : 'warning'}
+          icon={ShieldAlert}
+          tone="warning"
           loading={loading}
           label={tr('Balance verification status', 'ব্যালেন্স যাচাইয়ের অবস্থা')}
-          value={
-            overview?.hasVerifiedCredit
-              ? money(overview.verifiedCreditMinor)
-              : tr('Not verified', 'যাচাই হয়নি')
-          }
+          value={tr('Not verified', 'যাচাই হয়নি')}
           subInfo={
             overview?.hasVerifiedCredit
-              ? tr(
-                  'Verified tax credit · Running balance unverified',
-                  'যাচাইকৃত কর ক্রেডিট · চলমান ব্যালেন্স যাচাই হয়নি',
-                )
+              ? `${tr('Verified tax credit', 'যাচাইকৃত কর ক্রেডিট')}: ${money(overview.verifiedCreditMinor)} · ${tr('Running balance not verified', 'চলমান ব্যালেন্স যাচাই হয়নি')}`
               : tr(
                   'Payments alone do not verify credit or balance',
                   'শুধু পেমেন্টে ক্রেডিট বা ব্যালেন্স যাচাই হয় না',
@@ -915,7 +902,7 @@ export function OfficeConsolidatedTaxpayerLedger({ tin }: { tin: string }) {
               {validTin(tin) && isSqlLedgerCategory && (
                 <button
                   type="button"
-                  className="table-card__toolbar-btn"
+                  className="table-card__toolbar-btn office-ledger__refresh-btn"
                   onClick={() => setVersion(v => v + 1)}
                   disabled={loading}
                 >
