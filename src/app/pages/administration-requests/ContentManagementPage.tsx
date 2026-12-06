@@ -284,10 +284,12 @@ export function ContentManagementPage() {
     if (!draft || busy || analyzingPalette || mutationInFlight.current || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
     if (paletteError) { setValidationAttempted(true); setMessage('Not published: ' + paletteError); return; }
-    if (fields.some(field => !draft[field.key].trim() ||
-        (field.max && Array.from(draft[field.key]).length > field.max))) {
+    const invalidField = fields.find(field => !draft[field.key].trim() ||
+        (field.max && Array.from(draft[field.key]).length > field.max));
+    if (invalidField) {
       setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
+      document.getElementById(`cms-${invalidField.key}`)?.focus();
       return;
     }
     // One click attempts the existing verified Office CMS session directly.
@@ -335,9 +337,11 @@ export function ContentManagementPage() {
     if (!cms || !draft || !publisherUid || !mutationInFlight.current || analyzingPalette || versionConflict?.bannerId === draft.id) return;
     const paletteError = validateBannerPalette(draft);
     if (paletteError) { setValidationAttempted(true); setMessage('Save not completed: ' + paletteError); return; }
-    if (fields.some(field => !draft[field.key].trim() || (field.max && Array.from(draft[field.key]).length > field.max))) {
+    const invalidField = fields.find(field => !draft[field.key].trim() || (field.max && Array.from(draft[field.key]).length > field.max));
+    if (invalidField) {
       setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
+      document.getElementById(`cms-${invalidField.key}`)?.focus();
       return;
     }
     setBusy(true); setMessage('');
@@ -508,9 +512,9 @@ export function ContentManagementPage() {
       imageUrl(draft.desktop_image_path) || originalImageUrl(defaultBannerImageId(draft.service_code)))) : null;
   const publishedCount = banners.filter(row => row.published).length;
   const messageTone = !message ? ''
-    : /Saved to SQL; public TaxPay|Saved to SQL; banner remains unpublished|deletion verified in Office SQL/i.test(message) ? ' cms-message--success'
-    : /incomplete|changed in TaxPay|no verified TaxPay publishing access|Refresh not completed|Color analysis was unavailable/i.test(message) ? ' cms-message--warning'
+    : /public verification (incomplete|failed)|changed in TaxPay|no verified TaxPay publishing access|Refresh not completed|Color analysis was unavailable/i.test(message) ? ' cms-message--warning'
     : /Cropped image analyzed|Existing artwork re-analyzed/i.test(message) ? ''
+    : /^Saved to SQL;|^Banner deletion verified in Office SQL/i.test(message) ? ' cms-message--success'
     : ' cms-message--error';
 
   function handleTabKeyDown(currentTab: 'banners' | 'logo', event: React.KeyboardEvent<HTMLButtonElement>) {

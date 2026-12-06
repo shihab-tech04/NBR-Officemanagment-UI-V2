@@ -192,8 +192,8 @@ export function SiteLogoPanel({ cms, canPublish = false }: { cms: SupabaseClient
     : record?.image_path ? `${record.image_width ?? '—'} × ${record.image_height ?? '—'} px`
       : 'Current Korbritto brand (1469 × 496 px)';
   const messageTone = !message ? ''
-    : /verified in the public TaxPay logo feed|restored and verified on public TaxPay/i.test(message) ? ' cms-message--success'
-    : /incomplete|no active TaxPay publishing access|another session|version|PT409/i.test(message) ? ' cms-message--warning'
+    : /incomplete|no active TaxPay publishing access|another session|version|PT409|40001/i.test(message) ? ' cms-message--warning'
+    : /^Logo saved to SQL and verified in the public TaxPay logo feed|^Original Korbritto logo restored and verified on public TaxPay/i.test(message) ? ' cms-message--success'
     : ' cms-message--error';
 
   return <section className="cms-panel cms-logo" aria-label="Site Logo">

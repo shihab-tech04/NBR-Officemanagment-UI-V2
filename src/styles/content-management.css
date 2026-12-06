@@ -241,3 +241,8 @@
   font-size:12px;
   overflow-wrap:anywhere;
 }
+@media (prefers-reduced-motion: reduce) {
+  .cms-refresh-button, .cms-panel__heading button, .cms-banner-item, .cms-actions button, .cms-primary, .cms-actions .cms-switch, .cms-switch > span {
+    transition: none;
+  }
+}

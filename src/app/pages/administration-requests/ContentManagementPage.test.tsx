@@ -15,10 +15,15 @@ vi.mock('@supabase/supabase-js', () => ({ createClient: deps.createClient }));
 // Isolate the page's upload/readback contract from the separately tested
 // canvas crop implementation; live Chromium exercises the real crop dialog.
 vi.mock('./ImageCropDialog', () => ({
-  ImageCropDialog: ({ onApply }: { onApply: (file: File) => void }) =>
-    <button type="button" onClick={() => onApply(new File([new Uint8Array(128)], 'cms-cropped.png', { type: 'image/png' }))}>
-      Apply crop
-    </button>,
+  ImageCropDialog: ({ onApply, onCancel }: { onApply: (file: File) => void; onCancel: () => void }) =>
+    <div>
+      <button type="button" onClick={() => onApply(new File([new Uint8Array(128)], 'cms-cropped.png', { type: 'image/png' }))}>
+        Apply crop
+      </button>
+      <button type="button" onClick={onCancel}>
+        Cancel crop
+      </button>
+    </div>,
 }));
 
 function row() {
@@ -877,6 +882,92 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name: 'Delete banner' }));
     expect(await screen.findByText('Banner deletion verified in Office SQL and public TaxPay.')).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /Withholding tax banner/ })).not.toBeInTheDocument();
+  });
+
+  it('preserves unsaved edits and cropped images across tab switches and crop dialog cancellation', async () => {
+    const { client } = makeClient(true);
+    const baseFrom = client.from;
+    client.from = vi.fn((table: string) => {
+      if (table === 'taxpay_site_logo') {
+        return {
+          select: vi.fn(() => ({
+            eq: vi.fn(() => ({
+              single: vi.fn(async () => ({
+                data: { id: 'primary', image_path: null, image_width: null, image_height: null, version: 9, updated_at: '2026-10-29T00:00:00Z' },
+                error: null,
+              })),
+            })),
+          })),
+        } as unknown as ReturnType<typeof baseFrom>;
+      }
+      return baseFrom();
+    }) as typeof client.from;
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+    await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+
+    const heading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(heading);
+    await user.type(heading, 'Kept across tab switches');
+
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(256)], 'kept.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    await user.click(screen.getByRole('button', { name: 'Return to editor' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+
+    await user.upload(input, new File([new Uint8Array(256)], 'cancelled-replacement.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel crop' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Kept across tab switches');
+
+    await user.click(screen.getByRole('tab', { name: 'Site Logo' }));
+    expect(await screen.findByRole('heading', { name: 'Public footer' })).toBeInTheDocument();
+    await user.click(screen.getByRole('tab', { name: 'Banner' }));
+
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Kept across tab switches');
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+    expect(screen.getByText('Unsaved changes')).toBeInTheDocument();
+  });
+
+  it('focuses first invalid input, renders Bengali Unicode code-point counts, triggers no network calls in preview, and classifies warning vs error vs success tones accurately', async () => {
+    const { client, publicClient } = makeClient(true, true, { stalePublicReadback: true });
+    deps.createClient.mockReturnValueOnce(client).mockReturnValueOnce(publicClient);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    const headingEn = screen.getByLabelText('Desktop heading · English');
+    await user.clear(headingEn);
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    expect(headingEn).toHaveFocus();
+    const validationMsg = await screen.findByText('Complete English and Bangla fields within the mobile character limits.');
+    expect(validationMsg).toHaveClass('cms-message--error');
+    expect(validationMsg).toHaveAttribute('role', 'alert');
+
+    await user.type(headingEn, 'Restored valid English heading');
+    const mobileHeadingBn = screen.getByLabelText('Mobile heading · বাংলা');
+    await user.clear(mobileHeadingBn);
+    await user.type(mobileHeadingBn, 'বাংলায় কর পরিশোধ');
+    expect(screen.getByText(`${Array.from('বাংলায় কর পরিশোধ').length}/24 characters · one line on mobile`)).toBeInTheDocument();
+    expect(screen.getByText('16/24 characters · one line on mobile')).toBeInTheDocument();
+
+    const bridgeCallsBeforePreview = deps.bridge.mock.calls.length;
+    await user.click(screen.getByRole('button', { name: 'Full banner preview' }));
+    await user.click(screen.getByRole('button', { name: 'Mobile' }));
+    await user.click(screen.getByRole('button', { name: 'বাংলা' }));
+    await user.click(screen.getByRole('button', { name: 'Return to editor' }));
+    expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforePreview);
+    expect(publicClient.from).not.toHaveBeenCalled();
+
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    const partialWarning = await screen.findByText(/Saved in SQL, public verification incomplete:/);
+    expect(partialWarning).toHaveClass('cms-message--warning');
+    expect(partialWarning).toHaveAttribute('role', 'status');
+    expect(partialWarning).not.toHaveClass('cms-message--success');
   });
 
 });
