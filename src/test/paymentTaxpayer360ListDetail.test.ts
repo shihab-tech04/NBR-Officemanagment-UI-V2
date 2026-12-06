@@ -36,11 +36,13 @@ describe('Office taxpayer register/detail navigation',()=>{
       profile:{tin:'999999999999',source:'NBR_TIN',sourceUpdatedAt:'2026-11-20T00:00:00Z'}
     }))).toBe('');
   });
-  it('opens a separate taxpayer detail route without changing the navigation shell',()=>{
+  it('opens a separate taxpayer detail route and returns to list via Taxpayer 360 breadcrumb without changing the navigation shell',()=>{
+    const breadcrumbs=read('src/app/hooks/useBreadcrumbs.ts');
     expect(routes).toContain('path: "payments/taxpayer-360/:tin"');
     expect(routes).toContain('taxpayerTin={tin}');
     expect(module).toContain("navigate('/payments/taxpayer-360/'+encodeURIComponent");
-    expect(module).toContain("navigate('/payments/taxpayer-360')");
+    expect(breadcrumbs).toContain('isTaxpayer360Detail');
+    expect(breadcrumbs).toContain('"/payments/taxpayer-360"');
   });
   it('reuses the canonical Office table, including search and pagination',()=>{
     expect(module).toContain('PaymentRecordList kind="taxpayers"');
@@ -56,7 +58,10 @@ describe('Office taxpayer register/detail navigation',()=>{
     expect(module).not.toContain('Connected SQL simulation profile (no official tax credit)');
   });
   it('does not fabricate official credits or show unrelated reference corrections',()=>{
-    expect(module).toContain("t('taxPositionNotVerified')");
+    expect(module).toContain("id:'dashboard'");
+    expect(module).not.toContain("id:'taxPosition'");
+    expect(module).not.toContain("id:'returns'");
+    expect(module).not.toContain("t('backToTaxpayers')");
     expect(module).toContain("resolveVerifiedOfficeLedgerTin(selectedTin,");
     expect(module).toContain("taxpayerTab==='ledger' ? <OfficeConsolidatedTaxpayerLedger tin={ledgerTin} />");
     expect(read('src/app/pages/payments/officeVerifiedLedgerIdentity.ts')).toContain("new Set(['NBR_TIN','REVIEWED_CERTIFICATE'])");
@@ -74,8 +79,8 @@ describe('Office taxpayer register/detail navigation',()=>{
   });
   it('contains both language variants for the complete drilldown workflow',()=>{
     for(const key of ['taxpayerRegister','taxpayerRegisterScope','loadingTaxpayers','linkedPaymentRecords',
-      'backToTaxpayers','taxpayerDetailScope','taxPositionNotVerified','ledgerNotVerified',
-      'correctionsNotVerified','search_taxpayers'] as const){
+      'dashboardTab','paymentsTab','beneficiariesTab','correctionsTab','notices','ledger','taxJourneyTab',
+      'taxpayerProfileTab','taxpayerDetailScope','ledgerNotVerified','correctionsNotVerified','search_taxpayers'] as const){
       expect(en[key].length).toBeGreaterThan(0);
       expect(bn[key].length).toBeGreaterThan(0);
     }

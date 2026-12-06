@@ -2,6 +2,8 @@ import { useTranslation } from "react-i18next";
 import { useLocation } from "react-router";
 import { NAVIGATION } from "../data/navigation";
 import { getAuditCandidates } from "../pages/audit/auditCandidateStore";
+import { maskOverviewTin } from "../pages/payments/officePaymentReferenceModel";
+import { useTaxpayerBreadcrumbName } from "../pages/payments/taxpayerBreadcrumbStore";
 import { useRouteNav } from "./useRouteNav";
 
 export interface BreadcrumbItem {
@@ -16,6 +18,16 @@ export function useBreadcrumbs() {
   const { t: translateBreadcrumb } = useTranslation("breadcrumbs");
 
   const activeMainItem = NAVIGATION.find((n) => n.id === activeMain) ?? NAVIGATION[0];
+  const decodedThird = (() => {
+    if (!activeThird) return "";
+    try {
+      return decodeURIComponent(activeThird);
+    } catch {
+      return activeThird;
+    }
+  })();
+  const isTaxpayer360Detail = activeMainItem.id === "payments" && activeSub === "taxpayer-360" && Boolean(decodedThird);
+  const taxpayerName = useTaxpayerBreadcrumbName(isTaxpayer360Detail ? decodedThird : "");
 
   function getNavLabel(mainId: string, subId?: string, thirdId?: string, fallback?: string, explicitKey?: string): string {
     const mainKey = mainId.replace(/-./g, (m) => m[1].toUpperCase());
@@ -67,8 +79,16 @@ export function useBreadcrumbs() {
             ? "/dashboard/combined-dashboard"
             : isAuditCandidates && (batchId || candidateId)
               ? "/audit/audit-candidates"
-              : undefined,
+              : isTaxpayer360Detail
+                ? "/payments/taxpayer-360"
+                : undefined,
       });
+
+      if (isTaxpayer360Detail) {
+        breadcrumbs.push({
+          label: taxpayerName || maskOverviewTin(decodedThird) || decodedThird,
+        });
+      }
 
       if (isAuditCandidates && batchId && !candidateId) {
         breadcrumbs.push({

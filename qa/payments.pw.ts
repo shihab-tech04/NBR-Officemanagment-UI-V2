@@ -173,23 +173,23 @@ test('mobile transaction cards have an explicit View Details action', async({pag
   await expect(page.getByText('00000000-0000-4000-8000-000000000001').last()).toBeVisible();
 });
 
-test('Taxpayer 360 table opens full detail; unverified credits are never fabricated', async({page})=>{
+test('Taxpayer 360 table opens full detail with Dashboard default; breadcrumb returns to list; unverified credits are never fabricated', async({page})=>{
   await page.setViewportSize({width:1280,height:850});
   await page.goto('/payments/taxpayer-360');
   await expect(page.locator('.payment-module__table-card .card-table tbody tr').first()).toBeVisible({timeout:18000});
   await page.locator('.payment-module__table-card .card-table tbody tr').first().getByRole('button',{name:'View Details'}).click();
   await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360/1111111111111$'));
-  await expect(page.getByRole('button',{name:'Back to taxpayers'})).toBeVisible();
-  await page.getByRole('tab',{name:'Tax position'}).click();
-  await expect(page.getByText('Tax position cannot be calculated until a verified liability and credit ledger is connected. No zero balance is implied.')).toBeVisible();
+  await expect(page.getByRole('button',{name:'Back to taxpayers'})).toHaveCount(0);
+  await expect(page.getByRole('tab',{name:'Dashboard'})).toHaveAttribute('aria-selected','true');
+  await expect(page.getByTestId('office-taxpayer-360-dashboard')).toBeVisible();
+  await expect(page.getByRole('tab',{name:'Tax position'})).toHaveCount(0);
+  await expect(page.getByRole('tab',{name:'Returns'})).toHaveCount(0);
   await page.getByRole('tab',{name:'Ledger'}).click();
   await expect(page.locator('[data-testid="office-verified-ledger"]')).toBeVisible();
   // This legacy sample uses a 13-digit TIN, not an authorized 12-digit Office source identity.
   // Preserve the existing payment history without ever guessing a verified credit.
   await expect(page.getByText('Select a valid 12-digit taxpayer TIN to open the authorized ledger.')).toBeVisible();
-  await page.getByRole('tab',{name:'Returns'}).click();
-  await expect(page.getByText('No return entries exist in the supplied sample records.')).toBeVisible();
-  await page.getByRole('button',{name:'Back to taxpayers'}).click();
+  await page.locator('.breadcrumb-nav').getByRole('link',{name:'Taxpayer 360'}).click();
   await expect(page).toHaveURL(new RegExp('/payments/taxpayer-360$'));
 });
 // Payment-specific acceptance: rendered compact filters, translated column

@@ -452,3 +452,24 @@
 /* Overview mobile records retain date and full amount using the shared card. */
 .office-ref-activity .mobile-table-card__meta-value{min-width:0}
 .office-ref-activity .mobile-table-card__meta-item:last-child .mobile-table-card__meta-value{white-space:normal;overflow-wrap:anywhere}
+
+/* Taxpayer 360 Dashboard — 4 uniform KPI cards and compact 2-column analytics grid */
+.office-ref-kpis--four{grid-template-columns:repeat(4,minmax(0,1fr))}
+.office-taxpayer-analytics-grid{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px;align-items:stretch}
+.office-ref-year-labels--single{justify-content:center}
+@media(max-width:1190px){
+  .office-ref-kpis--four{grid-template-columns:repeat(2,minmax(0,1fr))}
+  .office-taxpayer-analytics-grid{grid-template-columns:1fr}
+}
+@media(max-width:760px){
+  .office-ref-kpis--four{grid-template-columns:repeat(2,minmax(0,1fr));gap:10px}
+}
+@media(max-width:640px){
+  .office-ref-kpis--four>.stat-card:first-child{grid-column:auto}
+}
+@media(max-width:480px){
+  .office-ref-kpis--four{grid-template-columns:1fr}
+}
+@media print{
+  .office-taxpayer-analytics-grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+}
