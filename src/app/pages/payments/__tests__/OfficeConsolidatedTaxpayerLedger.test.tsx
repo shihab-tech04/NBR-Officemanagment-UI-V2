@@ -6,7 +6,10 @@ import {OfficeConsolidatedTaxpayerLedger,csvCell} from '../OfficeConsolidatedTax
 const state=vi.hoisted(()=>({language:'en',load:vi.fn()}));
 
 vi.mock('react-i18next',()=>({
-  useTranslation:()=>({i18n:{resolvedLanguage:state.language}}),
+  useTranslation:()=>({
+    t:(key:string,opts?:{defaultValue?:string})=>opts?.defaultValue??key,
+    i18n:{resolvedLanguage:state.language},
+  }),
 }));
 
 vi.mock('../officeConsolidatedLedger',async importOriginal=>{
@@ -16,7 +19,7 @@ vi.mock('../officeConsolidatedLedger',async importOriginal=>{
 
 vi.mock('../../../components/tables/ResponsiveTable',()=>({
   ResponsiveTable:({rows,emptyMessage}:{rows:Array<Record<string,string>>;emptyMessage:string})=><div>
-    {rows.map(row=><div key={row.id} data-testid="ledger-row">{row.source} {row.reference}</div>)}
+    {rows.map(row=><div key={row.key??row.id} data-testid="ledger-row">{row.source} {row.reference}</div>)}
     {!rows.length&&<p>{emptyMessage}</p>}
   </div>,
 }));
@@ -58,15 +61,21 @@ describe('F-177 Office Taxpayer 360 date filters',()=>{
     await screen.findAllByTestId('ledger-row');
     const rows=()=>screen.getAllByTestId('ledger-row').map(row=>row.textContent??'');
 
-    fireEvent.change(screen.getByLabelText('From date'),{target:{value:'2026-11-02'}});
-    fireEvent.change(screen.getByLabelText('To date'),{target:{value:'2026-11-02'}});
+    fireEvent.click(screen.getByRole('button',{name:'Filter'}));
+    fireEvent.change(screen.getByLabelText(/From date/i),{target:{value:'2026-11-02'}});
+    fireEvent.change(screen.getByLabelText(/To date/i),{target:{value:'2026-11-02'}});
+    fireEvent.click(screen.getByRole('button',{name:'Apply filters'}));
     expect(rows()).toHaveLength(2);
     expect(rows().some(row=>row.includes('bank-before'))).toBe(false);
     expect(rows().some(row=>row.includes('brta-ref'))).toBe(true);
     expect(rows().some(row=>row.includes('bank-after'))).toBe(false);
 
-    fireEvent.change(screen.getByLabelText('Source'),{target:{value:'BANK'}});
-    fireEvent.change(screen.getByLabelText('Search ledger'),{target:{value:'bank-ref'}});
+    fireEvent.click(screen.getByRole('button',{name:'Filter'}));
+    fireEvent.mouseDown(screen.getByLabelText('Source'));
+    fireEvent.click(screen.getByRole('option',{name:'Bank'}));
+    fireEvent.click(screen.getByRole('button',{name:'Apply filters'}));
+    const searchInputs=screen.getAllByLabelText('Search ledger');
+    fireEvent.change(searchInputs[searchInputs.length-1],{target:{value:'bank-ref'}});
     expect(rows()).toHaveLength(1);
     expect(rows()[0]).toContain('bank-ref');
   });
@@ -74,13 +83,13 @@ describe('F-177 Office Taxpayer 360 date filters',()=>{
   it('fails closed for an inverted date range and restores rows when cleared',async()=>{
     render(<OfficeConsolidatedTaxpayerLedger tin={tin}/>);
     await screen.findAllByTestId('ledger-row');
-    fireEvent.change(screen.getByLabelText('From date'),{target:{value:'2026-11-03'}});
-    fireEvent.change(screen.getByLabelText('To date'),{target:{value:'2026-11-02'}});
+    fireEvent.click(screen.getByRole('button',{name:'Filter'}));
+    fireEvent.change(screen.getByLabelText(/From date/i),{target:{value:'2026-11-03'}});
+    fireEvent.change(screen.getByLabelText(/To date/i),{target:{value:'2026-11-02'}});
 
     expect(screen.getByRole('alert').textContent).toContain('start date');
-    expect(screen.getByTestId('office-verified-ledger').textContent).toContain('0 source lines');
-    expect(screen.getByRole('button',{name:'Export filtered CSV'})).toBeDisabled();
-    fireEvent.click(screen.getByRole('button',{name:'Clear dates'}));
+    expect(screen.getByRole('button',{name:'Apply filters'})).toBeDisabled();
+    fireEvent.click(screen.getByRole('button',{name:'Clear all'}));
     expect(screen.getAllByTestId('ledger-row')).toHaveLength(3);
   });
 
@@ -88,11 +97,13 @@ describe('F-177 Office Taxpayer 360 date filters',()=>{
     state.language='bn';
     render(<OfficeConsolidatedTaxpayerLedger tin={tin}/>);
     await screen.findAllByTestId('ledger-row');
+    fireEvent.click(screen.getByRole('button',{name:'ফিল্টার'}));
     expect(screen.getByLabelText('শুরুর তারিখ')).toBeTruthy();
     expect(screen.getByLabelText('শেষ তারিখ')).toBeTruthy();
     fireEvent.change(screen.getByLabelText('শুরুর তারিখ'),{target:{value:'2026-11-03'}});
     fireEvent.change(screen.getByLabelText('শেষ তারিখ'),{target:{value:'2026-11-02'}});
     expect(screen.getByRole('alert').textContent).toContain('শুরুর তারিখ');
+    expect(screen.getByRole('button',{name:'ফিল্টার প্রয়োগ করুন'})).toBeDisabled();
   });
 });
 

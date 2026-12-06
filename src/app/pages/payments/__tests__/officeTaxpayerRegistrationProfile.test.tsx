@@ -11,10 +11,9 @@ const record:TaxpayerRegistrationProfile={
 };
 const sensitive=new Set<RegistrationField>(['tin','previousTin','mobileNumber','emailAddress','taxOfficePhone']);
 const fieldOrder=[
- 'taxpayerName','tin','tinType','taxesCircle','registeredOn','lastLoginAt',
+ 'taxpayerName','tin','tinType','taxesZone','taxesRange','taxesCircle','registeredOn','lastLoginAt',
  'taxpayerStatus','tinSubtype','userType','localTaxpayer',
- 'taxesZone','taxesRange','district','country',
- 'mobileNumber','emailAddress','registeredAddress','currentAddress',
+ 'mobileNumber','emailAddress','registeredAddress','currentAddress','district','country',
  'previousTin','certificateIssuedOn','certificateLastUpdatedOn',
  'issuingOfficer','taxOfficeAddress','taxOfficePhone',
 ];
@@ -40,7 +39,8 @@ describe('Office registration view: canonical Taxpayer 24-field parity',()=>{
    expect(screen.getByRole('button',{name:'Copy TIN'})).toBeTruthy();
    expect(screen.queryByText(/Income sources|Assessment years|Representative mandate/)).toBeNull();
    expect(screen.getByText('Taxpayer status')).toBeTruthy();
-   expect(screen.getByText('TIN registration and jurisdiction').closest('section')!.textContent).not.toContain('Previous TIN');
+   expect(screen.getByTestId('office-profile-band-a').textContent).not.toContain('Previous TIN');
+   expect(screen.getByText('Contact and addresses').closest('section')!.textContent).toContain('District');
    expect(screen.getByText('Certificate details').closest('section')!.textContent).toContain('Previous TIN');
  });
  it('reveals only the chosen identifier, hides it again and preserves other masked fields',()=>{
