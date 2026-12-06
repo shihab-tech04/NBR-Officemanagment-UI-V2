@@ -119,10 +119,18 @@ try{
     const frame=slider.getByRole('region',{
       name:/^(Tax payment service banners|কর পরিশোধের সেবা ব্যানার)$/,
     });
-    for(let index=0;index<ids.length;index++){
-      const position=index+1;
-      const slideName=new RegExp(`^(Go to slide |স্লাইড )${position}$`);
-      await slider.getByRole('button',{name:slideName}).click();
+    const desktop=width===1280;
+    const activeId=await frame.getAttribute('data-banner-id');
+    const start=desktop?0:ids.indexOf(activeId);
+    if(start<0)throw Error('Current mobile banner is missing from the published carousel');
+    for(let step=0;step<ids.length;step++){
+      const index=(start+step)%ids.length;
+      if(desktop){
+        const slideName=new RegExp(`^(Go to slide |স্লাইড )${index+1}$`);
+        await slider.getByRole('button',{name:slideName}).click();
+      }else if(step>0){
+        await frame.press('ArrowRight');
+      }
       const layer=layers.nth(index);
       await layer.locator('img').waitFor({state:'visible',timeout:15000});
       await page.waitForFunction(({id})=>{
