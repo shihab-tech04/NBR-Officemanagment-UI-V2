@@ -131,8 +131,11 @@ for (const [width, language] of [[1280, 'en'], [390, 'bn']] as const) {
     await expect(correctionForm).toHaveCount(0);
     await expect(page.getByRole('dialog')).toContainText('Recipient A');
     await page.keyboard.press('Escape');
+    await expect(page.getByRole('dialog')).toHaveCount(0);
     await notices.click();
-    await page.locator('.payment-module__table-card').getByRole('button', { name: bn ? /^বিস্তারিত দেখুন/ : /^View Details/ }).click();
+    await expect(notices).toHaveAttribute('aria-selected', 'true');
+    await page.getByTestId('office-taxpayer-notices-tab')
+      .getByRole('button', { name: bn ? /^বিস্তারিত দেখুন/ : /^View Details/ }).click();
     await expect(page.getByRole('dialog')).toContainText(reportReason);
     await page.getByRole('button', { name: bn ? 'সংশ্লিষ্ট পেমেন্ট দেখুন' : 'View related payment' }).click();
     await expect(page.getByRole('dialog')).toContainText('Recipient A');
