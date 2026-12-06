@@ -18,7 +18,7 @@ import {
 } from './officePaymentReferenceModel';
 import {
   linkedScopedOfficeInitiatedCorrections,
-  resolveTaxpayerPayerRole,
+  canViewTaxpayerPaymentParent,
   taxpayerScopedLines,
   type TaxpayerDashboardFilters,
   type TaxpayerIdentityScope,
@@ -397,7 +397,7 @@ export function buildTaxpayer360PaymentProjection(
   const rows: TableRow[] = [];
 
   for (const payment of payments) {
-    const { isPayer } = resolveTaxpayerPayerRole(payment, scope, accountTinMap);
+    const isPayer = canViewTaxpayerPaymentParent(payment, scope, accountTinMap);
     const d = payment.details ?? {};
     const allItems = getOfficePaymentItems(payment);
     const hasItemPayload = Boolean(
