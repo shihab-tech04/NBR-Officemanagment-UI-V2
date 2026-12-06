@@ -25,6 +25,7 @@ import { toStoryPaymentRow, toStoryTaxpayerPaymentRow } from './story1PaymentPre
 import { OfficeTransactionDrawer } from './OfficeTransactionDrawer';
 import {OfficeTaxJourney} from './OfficeTaxJourney';
 import {OfficeConsolidatedTaxpayerLedger} from './OfficeConsolidatedTaxpayerLedger';
+import { OfficeTaxpayerLedgerContext, type OfficeTaxpayerLedgerContextValue } from './officeLedgerRegister';
 import { correctionHistoryEvents, registrationHistoryEvents } from './officeTaxJourneyEvidence';
 import { availableOfficeOverviewSummary, createSingleFlight } from './officeOverviewData';
 import { officePaymentAnalytics } from './officePaymentAnalytics';
@@ -350,7 +351,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   },[selectedTin]);
   useEffect(()=>{
     if(current!=='corrections' && !(current==='taxpayer-360' && !!selectedTin &&
-      (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='notices'||taxpayerTab==='taxJourney')))return;
+      (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='notices'||taxpayerTab==='taxJourney'||taxpayerTab==='ledger')))return;
     let active=true;
     const refresh=async()=>{
       try{
@@ -562,18 +563,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     [previewAccounts],
   );
   const isDemo=demoProfiles.some(p=>p.tin===selectedTin);
-  const taxpayerJourneyPayments=storyPayments.map(payment=>toStoryTaxpayerPaymentRow(payment,selectedTin,'all'))
-    .filter((row):row is NonNullable<typeof row>=>row!==null);
-  const journeySourceById=new Map(storyPayments.map(payment=>[payment.id,payment.createdAt]));
-  const taxpayerJourneyEntries=taxpayerJourneyPayments.map(record=>({
-    record,occurredAt:journeySourceById.get(String(record.payment_ref??''))??''
-  }));
-  const linkedJourneyCorrections=officeCorrectionQueue.enabled && !storyLoading && !storyError
-    ? linkedTaxpayerCorrections(officeCorrectionQueue.items,storyPayments,selectedTin,'all'):[];
-  const taxpayerJourneyEvidenceEvents=[
-    ...registrationHistoryEvents(registrationProfile),
-    ...correctionHistoryEvents(linkedJourneyCorrections),
-  ];
   const reconciledBeneficiaryAllocationsCount=ledgerTin&&!storyLoading&&!storyError
     ?buildOfficeBeneficiaryDirectoryRows(storyPayments,ledgerTin,scopeYear).length
     :0;
@@ -714,6 +703,51 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     accountTinMap,
     language:bnPreview?'bn':'en',
   });
+  const journeySourceById=new Map(storyPayments.map(payment=>[payment.id,payment.createdAt]));
+  const taxpayerJourneyEntries=taxpayerPaymentsUnfiltered.rows.map(record=>({
+    record,occurredAt:journeySourceById.get(String(record.payment_ref??''))??''
+  }));
+  const legacyLinkedJourneyCorrections=officeCorrectionQueue.enabled && !storyLoading && !storyError
+    ? linkedTaxpayerCorrections(officeCorrectionQueue.items,storyPayments,selectedTin,'all'):[];
+  const linkedJourneyCorrections=(()=>{
+    if(!officeCorrectionQueue.enabled || storyLoading || storyError) return [];
+    const byRequestId=new Map(legacyLinkedJourneyCorrections.map(item=>[item.inquiry.requestId,item]));
+    const paymentsById=new Map(storyPayments.map(p=>[p.id,p]));
+    const paymentsByRef=new Map<string,StoryPayment[]>();
+    for(const p of storyPayments){
+      const ref=p.details?.receiptReference?.trim();
+      if(ref) paymentsByRef.set(ref,[...(paymentsByRef.get(ref)??[]),p]);
+    }
+    for(const inquiry of scopedTaxpayerCorrections??[]){
+      if(byRequestId.has(inquiry.requestId)) continue;
+      const direct=inquiry.sourcePaymentId?paymentsById.get(inquiry.sourcePaymentId):undefined;
+      const fallback=direct??paymentsById.get(inquiry.originalReference)??
+        ((paymentsByRef.get(inquiry.originalReference)?.length===1)?paymentsByRef.get(inquiry.originalReference)?.[0]:undefined);
+      if(!fallback) continue;
+      byRequestId.set(inquiry.requestId,{inquiry,payment:fallback,taxpayerName:resolvedTaxpayerName||'—'});
+    }
+    return [...byRequestId.values()];
+  })();
+  const taxpayerJourneyEvidenceEvents=[
+    ...registrationHistoryEvents(registrationProfile),
+    ...correctionHistoryEvents(linkedJourneyCorrections),
+  ];
+  const taxpayerLedgerContextValue:OfficeTaxpayerLedgerContextValue={
+    payments:storyPayments,
+    paymentsLoading:storyLoading,
+    paymentsError:storyError,
+    identityScope:taxpayerIdentityScope,
+    accountTinMap,
+    correctionsEnabled:officeCorrectionQueue.enabled,
+    correctionsRole:officeCorrectionQueue.role,
+    correctionsLoading:officeCorrectionLoading,
+    correctionsError:officeCorrectionError,
+    taxpayerCorrectionRows,
+    correctionInquiries:caseCategories.corrections,
+    officeInitiated:!storyLoading&&!storyError&&scopedTaxpayerCorrections!==null?officeInitiated:[],
+    onOpenPayment:record=>view(resolveTaxpayer360TransactionRow(record),t('transactions')),
+    onOpenCorrection:record=>view(record,t('correctionsTab')),
+  };
   const taxpayerNoticesProjection=buildTaxpayer360NoticesCasesProjection({
     notices:storyLoading||storyError||storyNoticeUnavailable?[]:storyNotices,
     reportRows:officeCorrectionQueue.enabled&&!officeCorrectionError?reportRows:[],
@@ -849,6 +883,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       {id:'taxJourney',label:t('taxJourneyTab')},
       {id:'identity',label:t('taxpayerProfileTab')},
     ]}/></div>
+    <OfficeTaxpayerLedgerContext.Provider value={taxpayerLedgerContextValue}>
     {taxpayerTab==='dashboard' ? (
       <OfficeTaxpayer360Dashboard
         key={selectedTin}
@@ -882,14 +917,18 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         onRetry={()=>setStoryRefreshKey(value=>value+1)}
       />
     ) : taxpayerTab==='identity' && registrationProfile && !registrationLoading && !registrationError
-      ? <OfficeTaxpayerRegistrationDetails record={registrationProfile}
+      ? <OfficeTaxpayerRegistrationDetails
+          key={`${selectedTin}:${registrationProfile.accountId}:${registrationProfile.revision}`}
+          record={registrationProfile}
           language={bnPreview?'bn':'en'}/>
       : taxpayerTab==='identity' && previewRegistrationRecord
       ? <>
           <p className="table-page__desc" role="status" data-testid="office-taxpayer-preview-profile">{bnPreview
             ?'এটি করদাতা প্রকল্পের একই লগইন প্রিভিউ অ্যাকাউন্ট। পূর্ণ নিবন্ধন তথ্যের যাচাইকৃত SQL রেকর্ড পাওয়া যায়নি। নিচের অপ্রাপ্য ঘরগুলো অনুমান করে পূরণ করা হয়নি।'
             :'This is the same selectable Taxpayer preview account. No full verified SQL registration is available; missing fields below are intentionally left unavailable.'}</p>
-          <OfficeTaxpayerRegistrationDetails record={previewRegistrationRecord}
+          <OfficeTaxpayerRegistrationDetails
+            key={`${selectedTin}:${previewRegistrationRecord.accountId}:preview`}
+            record={previewRegistrationRecord}
             language={bnPreview?'bn':'en'}/>
         </>
       : taxpayerTab==='identity' ? <section className="card payment-module__card" role="status">
@@ -989,7 +1028,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         profileLoading={registrationLoading} profileError={registrationError}
         correctionsLoading={officeCorrectionLoading} correctionsError={officeCorrectionError}
         correctionsAvailable={officeCorrectionQueue.enabled}
-        language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} onOpen={record=>view(record,t('transactions'))}/> :
+        language={i18n.resolvedLanguage?.startsWith('bn')?'bn':'en'} onOpen={record=>view(resolveTaxpayer360TransactionRow(record),t('transactions'))}/> :
       taxpayerTab==='ledger' ? <OfficeConsolidatedTaxpayerLedger tin={ledgerTin} /> :
       (
         <div className="office-taxpayer-table office-taxpayer-table--notices" data-testid="office-taxpayer-notices-tab">
@@ -1032,6 +1071,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           )}
         </div>
       )}
+    </OfficeTaxpayerLedgerContext.Provider>
   </>;
   const corrections=()=> <>
     {toolbar(t('corrections'),()=>openDraft('corrections'))}

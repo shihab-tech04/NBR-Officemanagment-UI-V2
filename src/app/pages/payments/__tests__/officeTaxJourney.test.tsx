@@ -62,9 +62,7 @@ describe("Office taxpayer Tax Journey", () => {
     expect(html).toContain("2025");
     expect(html.indexOf("new-sql-id")).toBeLessThan(html.indexOf("old-sql-id"));
     expect(html).toContain("Tax credit not verified");
-    expect(html).toContain("Office SQL mirror");
-    expect(html).toContain("Recorded payer:");
-    expect(html).toContain("paid for");
+    expect(html).not.toContain("Office SQL mirror");
     expect(html).not.toContain("Treasury settled");
   });
 
@@ -188,7 +186,7 @@ describe("Office taxpayer Tax Journey", () => {
     expect(decision?.detailBn).not.toContain("নথিভুক্ত কারণ:");
   });
 
-  it("renders provenance for merged payment and historic source events", () => {
+  it("keeps timeline cards clean while keeping provenance accessible in details", () => {
     const evidence: OfficeJourneyEvidenceEvent[] = [{
       id: "profile:registration",
       occurredAt: "2025-02-01T00:00:00.000Z",
@@ -204,8 +202,9 @@ describe("Office taxpayer Tax Journey", () => {
     ]} evidenceEvents={evidence} language="en" onOpen={() => {}}
       correctionsAvailable />);
     expect(html.indexOf("new-sql-id")).toBeLessThan(html.indexOf("TIN registration date recorded"));
-    expect(html).toContain("Original Taxpayer SQL profile");
-    expect(html).toContain("Office SQL mirror");
+    expect(html).not.toContain("Original Taxpayer SQL profile");
+    expect(html).not.toContain("Office SQL mirror");
+    expect(html).toContain("Verified profile date");
   });
 
   it("groups a payment under the Dhaka calendar year displayed in the event date", () => {

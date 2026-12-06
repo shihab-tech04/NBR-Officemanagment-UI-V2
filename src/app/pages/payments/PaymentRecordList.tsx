@@ -51,6 +51,18 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const [page, setPage] = useState(1);
   const [pageSize, setPageSize] = useState(overview?5:10);
   const [sort, setSort] = useState('');
+  const [isPrinting, setIsPrinting] = useState(false);
+
+  useEffect(() => {
+    const onBeforePrint = () => setIsPrinting(true);
+    const onAfterPrint = () => setIsPrinting(false);
+    window.addEventListener('beforeprint', onBeforePrint);
+    window.addEventListener('afterprint', onAfterPrint);
+    return () => {
+      window.removeEventListener('beforeprint', onBeforePrint);
+      window.removeEventListener('afterprint', onAfterPrint);
+    };
+  }, []);
 
   const dateInvalid = Boolean(draftFilters.from && draftFilters.to && draftFilters.from > draftFilters.to);
   const effectiveFilters = useMemo<FilterDef[]>(() => {
@@ -98,7 +110,7 @@ export function PaymentRecordList({ title, rows, columns, filters = [], mobileMa
   const signature = JSON.stringify(applied);
   useEffect(() => { setPage(1); }, [query, signature, pageSize, sort]);
   const visiblePage=Math.min(page,Math.max(1,Math.ceil(filtered.length/pageSize)));
-  const paged = filtered.slice((visiblePage-1)*pageSize,visiblePage*pageSize);
+  const paged = isPrinting ? filtered : filtered.slice((visiblePage-1)*pageSize,visiblePage*pageSize);
   const apply = () => {
     if (dateInvalid) return;
     const {__paymentSort,...filterValues}=draftFilters;
