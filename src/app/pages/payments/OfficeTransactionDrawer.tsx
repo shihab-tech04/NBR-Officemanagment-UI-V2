@@ -14,12 +14,12 @@ import { officeCertificateReceipt } from './officeCertificateProjection';
 import { OfficeAllocationTable } from './OfficeAllocationTable';
 import { loadGuardedOfficeChallanRemarks, officeChallanRemarksRowValue, supportsOfficeChallanRemarks } from './officeChallanRemarks';
 
-type Props = { row: TableRow | null; source: StoryPayment | null; scopeTin?:string; scopeYear?:string; onClose: () => void; onBackToCase?: () => void };
+type Props = { row: TableRow | null; source: StoryPayment | null; scopeTin?:string; scopeYear?:string; onClose: () => void; onBackToCase?: () => void; onStartCorrection?: () => void };
 const display = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : '—';
 
 /** Office register details use exactly the shared DynamicDetailsDrawer design.
  * Receipt is a separate shared AppModal document, never another drawer layout. */
-export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onClose, onBackToCase }: Props) {
+export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onClose, onBackToCase, onStartCorrection }: Props) {
   const { t, i18n } = useTranslation('payment');
   const [receipt, setReceipt] = useState(false);
   const [certificateKey,setCertificateKey]=useState<string|null>(null);
@@ -218,6 +218,7 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onCl
         renderValue={renderValue}
         extraFooterActions={<>
           {onBackToCase&&<SecondaryButton size="sm" onClick={onBackToCase}>{label('Back to case','আবেদনে ফিরে যান')}</SecondaryButton>}
+          {onStartCorrection&&itemTotalCorrect&&<SecondaryButton size="sm" onClick={onStartCorrection}>{label('Start correction','সংশোধন শুরু করুন')}</SecondaryButton>}
           {itemTotalCorrect
           ? <><PrimaryButton size="sm" icon={FileText} onClick={() => setReceipt(true)}>
               {label('View receipt','রসিদ দেখুন')}
