@@ -22,6 +22,7 @@ import { demoTransactions, demoUserIds, transactionTotalMinor } from './paymentS
 import { loadSimulationHistory,loadSimulationNotices,type SimulationTransaction,type SimulationNotice } from './simulatedPaymentsApi';
 import { getStoryPayments, getStoryNotices, type StoryPayment, type StoryNotice } from './story1OfficeApi';
 import { toStoryPaymentRow, toStoryTaxpayerPaymentRow } from './story1PaymentPresentation';
+import { buildTaxpayer360DirectoryRows, buildTaxpayer360DirectoryRecord } from './officeTaxpayer360Directory';
 import { OfficeTransactionDrawer } from './OfficeTransactionDrawer';
 import { getOfficePaymentItems } from './officeTransactionDetails';
 import {OfficeTaxJourney} from './OfficeTaxJourney';
@@ -523,23 +524,20 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   // including those without payments. Payments remain scoped by their source
   // allocations, never guessed from a taxpayer name or a displayed sample TIN.
   const bnPreview=i18n.resolvedLanguage?.startsWith('bn')??false;
-  const directoryRecord=(tin:string,name:string,displayTin:string)=>{
-    const own=storyPayments.filter(payment=>toStoryTaxpayerPaymentRow(payment,tin,'all')!==null);
-    const latest=own.map(payment=>payment.createdAt).filter(date=>Number.isFinite(Date.parse(date)))
-      .sort((a,b)=>Date.parse(b)-Date.parse(a))[0];
-    return {
-      key:tin,tin:displayTin,taxpayer_name:name,
-      records:storyLoading||storyError?'—':own.length,
-      last_activity:storyLoading||storyError?'—':latest?displayEventDate(latest):'—',
-      sort_date:storyLoading||storyError||!latest?null:Date.parse(latest),
-    };
-  };
-  const taxpayerAccounts=previewAccounts.map(preview=>
-    directoryRecord(preview.sampleTin,bnPreview?preview.nameBn:preview.nameEn,preview.sampleTin));
+  const accountTinMap=useMemo(
+    ()=>new Map(previewAccounts.map(item=>[item.accountId,item.sampleTin])),
+    [previewAccounts],
+  );
+  const taxpayerAccounts=useMemo(()=>buildTaxpayer360DirectoryRows(
+    previewAccounts,registrationLoading||registrationError?[]:registrationProfiles,
+    storyPayments,accountTinMap,bnPreview?'bn':'en',!storyLoading&&!storyError,
+  ),[previewAccounts,registrationProfiles,registrationLoading,registrationError,storyPayments,accountTinMap,bnPreview,storyLoading,storyError]);
   const verifiedDirectoryRows=current!=='taxpayer-360'||taxpayerTin||registrationLoading||registrationError?[]:registrationProfiles
     .filter(profile=>Boolean(resolveVerifiedOfficeLedgerTin(profile.tin,null,profile)))
-    .map(profile=>directoryRecord(profile.tin,
-      safeOverviewName(profile.profile.taxpayerName??undefined)||t('unknown'),maskOverviewTin(profile.tin)));
+    .map(profile=>buildTaxpayer360DirectoryRecord(
+      {tin:profile.tin,accountId:null,verifiedTin:profile.tin},
+      safeOverviewName(profile.profile.taxpayerName??undefined)||t('unknown'),maskOverviewTin(profile.tin),
+      storyPayments,accountTinMap,bnPreview?'bn':'en',!storyLoading&&!storyError));
   const selectedPreview=previewAccounts.find(item=>item.sampleTin===selectedTin);
   const cachedRegistrationProfile=registrationProfiles.find(p=>selectedPreview
     ?p.accountId===selectedPreview.accountId:p.tin===selectedTin);
@@ -599,10 +597,6 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     }
     setTaxpayerBreadcrumb('','');
   },[current,selectedTin,resolvedTaxpayerName]);
-  const accountTinMap=useMemo(
-    ()=>new Map(previewAccounts.map(item=>[item.accountId,item.sampleTin])),
-    [previewAccounts],
-  );
   const isDemo=demoProfiles.some(p=>p.tin===selectedTin);
   const reconciledBeneficiaryAllocationsCount=ledgerTin&&!storyLoading&&!storyError
     ?buildOfficeBeneficiaryDirectoryRows(storyPayments,ledgerTin,scopeYear).length
