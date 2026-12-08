@@ -315,3 +315,106 @@ describe("R10 original report Super Admin session",()=>{
   await expect(submitOfficeCorrectionDecision(correction.requestId,"MAKER_ACKNOWLEDGE","Valid report decision","request")).rejects.toThrow();
  });
 });
+
+describe("Typed ordinary Office correction RPC contract & capabilities", async () => {
+  const api = await import("../correctionReviewApi");
+
+  const validTypedPayload = {
+    paymentId: "80000000-0000-4000-8000-000000000041",
+    sourcePaymentId: "80000000-0000-4000-8000-000000000041",
+    originalReference: "ACH-2026-0041",
+    taxpayerTin: "111111111111",
+    allocationId: "alloc-1",
+    allocationIndex: 0,
+    currentAssessmentYear: "2025-26",
+    proposedAssessmentYear: "2024-2025",
+    currentCircle: "Circle-04",
+    proposedCircle: "Circle-04",
+    currentPaymentHeadCode: "1111101",
+    proposedPaymentHeadCode: "1111101",
+    changedFields: { assessmentYear: true, circle: false, paymentHead: false },
+    reason: "Payer selected 2025-26 instead of 2024-2025 on the original challan.",
+    idempotencyKey: "80000000-0000-4000-8000-000000000091",
+  };
+
+  it("distinguishes ordinary correction read and initiation roles cleanly", () => {
+    expect(api.canReadOrdinaryCorrections({ enabled: true, role: "MAKER", items: [] })).toBe(true);
+    expect(api.canReadOrdinaryCorrections({ enabled: true, role: "REVIEWER", items: [] })).toBe(true);
+    expect(api.canReadOrdinaryCorrections({ enabled: true, role: "APPROVER", items: [] })).toBe(true);
+    expect(api.canReadOrdinaryCorrections({ enabled: true, role: "SUPER_ADMIN", items: [] })).toBe(false);
+    expect(api.canReadOrdinaryCorrections({ enabled: false, role: null, items: [] })).toBe(false);
+
+    expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "MAKER", items: [] })).toBe(true);
+    expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "APPROVER", items: [] })).toBe(true);
+    expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "REVIEWER", items: [] })).toBe(false);
+    expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "SUPER_ADMIN", items: [] })).toBe(false);
+  });
+
+  it("calls payment_v1_office_initiate_typed_correction without fabricating requestedOutcome or evidenceNote", async () => {
+    const client = setupClient([
+      {
+        data: {
+          caseId: "80000000-0000-4000-8000-000000000099",
+          queued: true,
+          replayed: false,
+          deliveryState: "QUEUED",
+        },
+        error: null,
+      },
+    ]);
+    const receipt = await api.submitTypedOfficeInitiatedCorrection(validTypedPayload);
+    expect(receipt).toMatchObject({
+      caseId: "80000000-0000-4000-8000-000000000099",
+      queued: true,
+      replayed: false,
+    });
+    expect(client.rpc).toHaveBeenCalledWith("payment_v1_office_initiate_typed_correction", {
+      p_payment_id: validTypedPayload.sourcePaymentId,
+      p_taxpayer_tin: validTypedPayload.taxpayerTin,
+      p_original_reference: validTypedPayload.originalReference,
+      p_allocation_id: "alloc-1",
+      p_allocation_index: 0,
+      p_current_assessment_year: "2025-26",
+      p_proposed_assessment_year: "2024-2025",
+      p_current_circle: "Circle-04",
+      p_proposed_circle: "Circle-04",
+      p_current_payment_head_code: "1111101",
+      p_proposed_payment_head_code: "1111101",
+      p_reason: validTypedPayload.reason,
+      p_idempotency_key: validTypedPayload.idempotencyKey,
+    });
+    const sentParams = client.rpc.mock.calls[0][1] as Record<string, unknown>;
+    expect(sentParams).not.toHaveProperty("p_requested_outcome");
+    expect(sentParams).not.toHaveProperty("p_evidence_note");
+  });
+
+  it("fails closed with CONTRACT_UNAVAILABLE when the typed RPC is not deployed on SQL", async () => {
+    setupClient([
+      {
+        data: null,
+        error: {
+          code: "PGRST202",
+          message: "Could not find the function public.payment_v1_office_initiate_typed_correction",
+        } as never,
+      },
+    ]);
+    await expect(api.submitTypedOfficeInitiatedCorrection(validTypedPayload)).rejects.toMatchObject({
+      name: "TypedCorrectionSubmitError",
+      code: "CONTRACT_UNAVAILABLE",
+    });
+  });
+
+  it("classifies role denial and expired sessions distinctly without pretending success", async () => {
+    setupClient([{ data: null, error: { code: "42501", message: "Active Maker or Approver role required" } as never }]);
+    await expect(api.submitTypedOfficeInitiatedCorrection(validTypedPayload)).rejects.toMatchObject({
+      code: "ROLE_DENIED",
+    });
+
+    const client = setupClient();
+    client.auth.getUser.mockResolvedValue({ data: { user: null }, error: null } as never);
+    await expect(api.submitTypedOfficeInitiatedCorrection(validTypedPayload)).rejects.toMatchObject({
+      code: "SESSION_EXPIRED",
+    });
+  });
+});
+

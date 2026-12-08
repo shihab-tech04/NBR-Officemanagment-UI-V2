@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { FileText } from 'lucide-react';
+import { FileEdit, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
 import { DynamicDetailsDrawer } from '../../components/drawers/DynamicDetailsDrawer';
 import { PrimaryButton } from '../../components/buttons/PrimaryButton';
@@ -12,12 +12,19 @@ import { OfficeReceiptModal } from './OfficeReceiptModal';
 import { OfficeAllocationTable } from './OfficeAllocationTable';
 import { loadGuardedOfficeChallanRemarks, officeChallanRemarksRowValue, supportsOfficeChallanRemarks } from './officeChallanRemarks';
 
-type Props = { row: TableRow | null; source: StoryPayment | null; scopeTin?:string; scopeYear?:string; onClose: () => void };
+type Props = {
+  row: TableRow | null;
+  source: StoryPayment | null;
+  scopeTin?: string;
+  scopeYear?: string;
+  onRequestCorrection?: (payment: StoryPayment) => void;
+  onClose: () => void;
+};
 const display = (value: unknown) => typeof value === 'string' && value.trim() ? value.trim() : '—';
 
 /** Office register details use exactly the shared DynamicDetailsDrawer design.
  * Receipt is a separate shared AppModal document, never another drawer layout. */
-export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onClose }: Props) {
+export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onRequestCorrection, onClose }: Props) {
   const { t, i18n } = useTranslation('payment');
   const [receipt, setReceipt] = useState(false);
   const remarksRequestVersion = useRef(0);
@@ -211,9 +218,16 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onCl
         showActions={false}
         renderValue={renderValue}
         extraFooterActions={itemTotalCorrect
-          ? <PrimaryButton size="sm" icon={FileText} onClick={() => setReceipt(true)}>
-              {label('View receipt','রসিদ দেখুন')}
-            </PrimaryButton>
+          ? <div className="flex flex-wrap items-center gap-2">
+              {onRequestCorrection && source && source.status === 'SIMULATED_SUCCESS' && (
+                <SecondaryButton size="sm" icon={FileEdit} onClick={() => onRequestCorrection(source)}>
+                  {t('correctionModal.title')}
+                </SecondaryButton>
+              )}
+              <PrimaryButton size="sm" icon={FileText} onClick={() => setReceipt(true)}>
+                {label('View receipt','রসিদ দেখুন')}
+              </PrimaryButton>
+            </div>
           : <p role="alert" className="text-sm text-red-700">{label(
               'Payment allocation mismatch — receipt unavailable','পেমেন্টের বরাদ্দ মেলেনি — রসিদ অনুপলব্ধ')}</p>}
       />

@@ -111,7 +111,7 @@ test('small-screen correction modal has tappable actions',async({page})=>{
  await page.goto('/payments/corrections');
  await expect(page.locator('.payment-module')).toBeVisible();
  await page.getByRole('button',{name:'Add New'}).click();
- const modal=page.locator('#payment-draft-form');
+ const modal=page.locator('#office-correction-request-form');
  await expect(modal).toBeVisible();
  const btn=page.locator('.app-modal-footer .app-btn--primary');
  await expect(btn).toBeVisible();
@@ -219,29 +219,22 @@ for(const width of [1704,1440,1280]) {
   await page.screenshot({path:`test-results/payment-corrections-filter-${width}.png`,animations:'disabled'});
  });
 }
-test('Corrections filters and clears a session draft status, without presenting reference cases',async({page})=>{
+test('Corrections opens the 10-field Office correction modal without presenting reference cases or local drafts',async({page})=>{
  await page.setViewportSize({width:1440,height:900});
  await page.goto('/payments/corrections');
  await expect(page.getByText('CR-2026-000045')).toHaveCount(0);
+ await expect(page.getByText('CR-2026-000031')).toHaveCount(0);
  await page.getByRole('button',{name:'Add New'}).click();
- await page.locator('#payment-draft-tin').click();
- await page.getByRole('option',{name:'Md. Rahman · 123456789012'}).click();
- await page.locator('#payment-draft-reference').fill('QA-CORRECTION-REFERENCE-01');
- await page.locator('#payment-draft-reason').fill('Wrong assessment year selected');
- await page.locator('#payment-draft-outcome').fill('Please review the recorded assessment year while preserving original payment data');
- await page.locator('#payment-draft-evidence').fill('Test-only draft without persisted officer decision');
- await page.getByRole('button',{name:'Review draft',exact:true}).click();
- await page.getByRole('button',{name:'Add to list',exact:true}).click();
- await expect(page.locator('.card-table tbody tr')).toHaveCount(1);
- await expect(page.locator('.card-table tbody tr').first()).toContainText('Draft');
+ const form=page.locator('#office-correction-request-form');
+ await expect(form).toBeVisible();
+ await expect(form.getByTestId('correction-section-payment')).toBeVisible();
+ await expect(form.getByTestId('correction-section-changes')).toBeVisible();
+ await expect(form.getByTestId('correction-section-reason')).toBeVisible();
+ await page.getByRole('button',{name:'Cancel',exact:true}).click();
+ await expect(form).toHaveCount(0);
  await page.getByRole('button',{name:'Filter',exact:true}).click();
- await page.locator('#filter-status').click();
- await page.getByRole('option',{name:'Draft',exact:true}).click();
+ await expect(page.locator('#filter-status')).toBeVisible();
  await page.getByRole('button',{name:'Apply Filters'}).click();
- await expect(page.locator('.card-table tbody tr')).toHaveCount(1);
- await expect(page.locator('.applied-chips__clear')).toBeVisible();
- await page.locator('.applied-chips__clear').click();
- await expect(page.locator('.card-table tbody tr')).toHaveCount(1);
  await expect(page.getByText('CR-2026-000031')).toHaveCount(0);
 });
 test('Corrections mobile filter uses shared bottom sheet, and Bengali headings resolve',async({page})=>{

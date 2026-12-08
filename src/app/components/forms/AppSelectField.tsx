@@ -10,6 +10,8 @@ interface SelectOption {
   /** Optional group label and secondary line for long searchable catalogues. */
   group?: string;
   secondary?: string;
+  /** Optional extra search tokens (e.g. reference/TIN) matched during autocomplete filtering without cluttering the visible label. */
+  searchTerms?: string;
   /** Optional menu-row class for a context-specific action. */
   className?: string;
 }
@@ -58,6 +60,7 @@ export function AppSelectField({
   const isSearchable = searchableAfter !== undefined && !onSelectOpenChange && selectOpen === undefined &&
     nonEmptyOptions.length > searchableAfter;
   const grouped = nonEmptyOptions.some(option=>Boolean(option.group));
+  const hasSearchTerms = nonEmptyOptions.some(option => Boolean(option.searchTerms));
   const autocompleteOptions = grouped
     ? [...nonEmptyOptions].sort((a,b)=>(a.group??'').localeCompare(b.group??''))
     : nonEmptyOptions;
@@ -73,6 +76,14 @@ export function AppSelectField({
         value={selectedOption}
         onChange={(_, option) => onChange(option?.value ?? "")}
         getOptionLabel={(option) => option.label}
+        filterOptions={hasSearchTerms ? (opts, state) => {
+          const query = state.inputValue.trim().toLowerCase();
+          if (!query) return opts;
+          return opts.filter(opt => {
+            const haystack = [opt.label, opt.secondary ?? "", opt.searchTerms ?? ""].join(" ").toLowerCase();
+            return haystack.includes(query);
+          });
+        } : undefined}
         renderOption={(props, option) => (
           <li {...props} key={option.value} title={option.title} className={[props.className,option.className].filter(Boolean).join(' ')}>
             <span className="block min-w-0">

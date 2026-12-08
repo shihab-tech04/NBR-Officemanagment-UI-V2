@@ -103,7 +103,8 @@
   .payment-module__form { grid-template-columns:1fr; }
   .payment-module .table-page__actions .table-card__toolbar-btn--primary,
   .payment-module .table-page__actions .table-page__kpi-toggle { min-height:44px; }
-  .app-modal:has(#payment-draft-form) .app-btn { min-height:44px; }
+  .app-modal:has(#payment-draft-form) .app-btn,
+  .app-modal:has(#office-correction-request-form) .app-btn { min-height:44px; }
   .payment-module__summary-grid { grid-template-columns:1fr; }
   .payment-module .dashboard-kpi-grid--1row { grid-template-columns:1fr; grid-auto-flow:row; }
   .payment-module .dashboard-kpi-grid--1row .stat-card__value { white-space:nowrap; overflow:visible; overflow-wrap:normal; }
@@ -706,5 +707,212 @@
     break-inside:avoid;
   }
 }
+
+/* ==========================================================================
+   Office Payment Correction Request Modal (10-field canonical parity)
+   ========================================================================== */
+.office-correction-modal {
+  display:flex;
+  flex-direction:column;
+  gap:var(--space-3);
+  min-width:0;
+}
+.office-correction-modal__section {
+  margin:0;
+  padding:0 0 var(--space-3);
+  border:0;
+  border-bottom:1px solid var(--color-border);
+  display:flex;
+  flex-direction:column;
+  gap:var(--space-2);
+  min-width:0;
+}
+.office-correction-modal__section:last-of-type {
+  border-bottom:0;
+  padding-bottom:0;
+}
+.office-correction-modal__legend {
+  padding:0;
+  margin:0 0 2px;
+  font-size:var(--fs-body-md);
+  font-weight:var(--typ-h2-weight, 600);
+  color:var(--color-text-primary);
+  line-height:1.35;
+}
+.office-correction-modal__section-helper {
+  margin:0;
+  font-size:var(--fs-caption);
+  color:var(--color-text-secondary);
+  line-height:1.4;
+}
+.office-correction-modal__stack {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-width:0;
+}
+.office-correction-modal__pairs {
+  display:flex;
+  flex-direction:column;
+  gap:10px;
+  min-width:0;
+}
+.office-correction-modal__pair {
+  display:grid;
+  grid-template-columns:repeat(2, minmax(0, 1fr));
+  gap:10px var(--space-4);
+  align-items:start;
+  min-width:0;
+}
+.office-correction-modal__field {
+  min-width:0;
+  overflow-wrap:anywhere;
+}
+.office-correction-modal__readonly .MuiOutlinedInput-root {
+  background-color:var(--color-surface-secondary);
+}
+.office-correction-modal__readonly .MuiOutlinedInput-input {
+  color:var(--color-text-primary);
+  -webkit-text-fill-color:var(--color-text-primary);
+  cursor:default;
+}
+.office-correction-modal__counter-row {
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--space-2);
+  margin-top:4px;
+}
+.office-correction-modal__counter {
+  font-size:var(--fs-caption);
+  color:var(--color-text-secondary);
+  font-variant-numeric:tabular-nums;
+}
+.office-correction-modal__counter--error {
+  color:var(--color-error, #b91c1c);
+  font-weight:500;
+}
+.office-correction-modal__simulation-note {
+  display:flex;
+  align-items:flex-start;
+  gap:var(--space-2);
+  padding:var(--space-3);
+  border-radius:var(--radius-md);
+  border:1px solid var(--color-border);
+  background:var(--color-surface-secondary);
+  font-size:var(--fs-caption);
+  color:var(--color-text-secondary);
+  line-height:1.5;
+}
+.office-correction-modal__simulation-icon {
+  flex-shrink:0;
+  margin-top:2px;
+  color:var(--color-text-secondary);
+}
+.office-correction-modal__inline-error {
+  margin:0;
+  font-size:var(--fs-caption);
+  font-weight:500;
+  color:var(--color-error, #b91c1c);
+  line-height:1.45;
+}
+.office-correction-modal__banner {
+  margin:0;
+  padding:var(--space-3);
+  border-radius:var(--radius-md);
+  border:1px solid var(--color-border);
+  font-size:var(--fs-body-sm);
+  line-height:1.5;
+  display:flex;
+  flex-wrap:wrap;
+  align-items:center;
+  justify-content:space-between;
+  gap:var(--space-2);
+  overflow-wrap:anywhere;
+}
+.office-correction-modal__banner--info {
+  background:var(--color-surface-secondary);
+  color:var(--color-text-primary);
+}
+.office-correction-modal__banner--warning {
+  background:var(--color-surface-secondary);
+  border-color:var(--color-warning, var(--color-border));
+  color:var(--color-text-primary);
+}
+.office-correction-modal__banner--error {
+  background:var(--color-error-bg, var(--color-surface-secondary));
+  border-color:var(--color-error, #b91c1c);
+  color:var(--color-error, #b91c1c);
+}
+.office-correction-modal__receipt {
+  display:flex;
+  flex-direction:column;
+  gap:var(--space-4);
+  min-width:0;
+}
+.office-correction-modal__receipt-head {
+  display:flex;
+  align-items:flex-start;
+  gap:var(--space-3);
+  padding:var(--space-4);
+  border-radius:var(--radius-md);
+  border:1px solid var(--color-border);
+  background:var(--color-surface-secondary);
+}
+.office-correction-modal__receipt-icon {
+  flex-shrink:0;
+  margin-top:2px;
+  color:var(--color-success, var(--color-primary));
+}
+.office-correction-modal__receipt-title {
+  margin:0 0 4px;
+  font-size:var(--fs-body-md);
+  font-weight:var(--typ-h2-weight, 600);
+  color:var(--color-text-primary);
+}
+.office-correction-modal__receipt-desc {
+  margin:0;
+  font-size:var(--fs-body-sm);
+  color:var(--color-text-secondary);
+  line-height:1.5;
+}
+.office-correction-modal__receipt-dl {
+  margin:0;
+  display:grid;
+  grid-template-columns:repeat(3, minmax(0, 1fr));
+  gap:var(--space-3);
+}
+.office-correction-modal__receipt-dl > div {
+  padding:var(--space-3);
+  border-radius:var(--radius-sm);
+  border:1px solid var(--color-border);
+  background:var(--color-surface);
+  min-width:0;
+}
+.office-correction-modal__receipt-dl dt {
+  font-size:var(--fs-caption);
+  color:var(--color-text-secondary);
+  margin-bottom:4px;
+}
+.office-correction-modal__receipt-dl dd {
+  margin:0;
+  font-size:var(--fs-body-sm);
+  font-weight:600;
+  color:var(--color-text-primary);
+  overflow-wrap:anywhere;
+  font-variant-numeric:tabular-nums;
+}
+
+@media(max-width:640px) {
+  .office-correction-modal__pair {
+    grid-template-columns:1fr;
+    gap:var(--space-3);
+  }
+  .office-correction-modal__receipt-dl {
+    grid-template-columns:1fr;
+  }
+}
+
 
 

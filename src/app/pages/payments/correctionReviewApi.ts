@@ -38,6 +38,7 @@ export type OfficeCorrectionInquiry = {
   changeKind: string | null;
   oldValue: string | null;
   newValue: string | null;
+  appliedValue?: string | null;
   createdAt: string;
   reviewState: string;
   reviewRevision: number;
@@ -190,6 +191,7 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
       changeKind: typeof row.changeKind === "string" ? row.changeKind : null,
       oldValue: typeof row.oldValue === "string" ? row.oldValue : null,
       newValue: typeof row.newValue === "string" ? row.newValue : null,
+      ...(typeof row.appliedValue === "string" ? { appliedValue: row.appliedValue } : {}),
       createdAt: row.createdAt as string,
       reviewState: row.reviewState as string,
       reviewRevision: row.reviewRevision as number,
@@ -343,3 +345,239 @@ export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCo
     } as OfficeInitiatedCorrection;
   });
 }
+
+/**
+ * Capability gate for reading ordinary correction cases (distinct from Super Admin
+ * direct unsolicited-payment report access).
+ */
+export function canReadOrdinaryCorrections(queue: OfficeCorrectionQueue): boolean {
+  return Boolean(queue.enabled && queue.role !== null && queue.role !== 'SUPER_ADMIN');
+}
+
+/**
+ * Capability gate for initiating an ordinary Office payment correction.
+ * Matches server-side Maker/Approver authority; Super Admin and Reviewer cannot initiate.
+ */
+export function canInitiateOrdinaryCorrection(queue: OfficeCorrectionQueue): boolean {
+  return Boolean(queue.enabled && (queue.role === 'MAKER' || queue.role === 'APPROVER'));
+}
+
+export type TypedCorrectionSubmitErrorCode =
+  | 'SQL_UNAVAILABLE'
+  | 'SESSION_EXPIRED'
+  | 'ROLE_DENIED'
+  | 'CONTRACT_UNAVAILABLE'
+  | 'VALIDATION_ERROR'
+  | 'TRANSPORT_ERROR'
+  | 'UNCONFIRMED';
+
+export class TypedCorrectionSubmitError extends Error {
+  readonly code: TypedCorrectionSubmitErrorCode;
+  readonly detail?: string;
+  constructor(code: TypedCorrectionSubmitErrorCode, message: string, detail?: string) {
+    super(message);
+    this.name = 'TypedCorrectionSubmitError';
+    this.code = code;
+    this.detail = detail;
+  }
+}
+
+export type TypedOfficeCorrectionSubmission = Readonly<{
+  paymentId: string;
+  sourcePaymentId: string;
+  originalReference: string;
+  taxpayerTin: string;
+  allocationId: string | null;
+  allocationIndex: number | null;
+  currentAssessmentYear: string | null;
+  proposedAssessmentYear: string | null;
+  currentCircle: string | null;
+  proposedCircle: string | null;
+  currentPaymentHeadCode: string | null;
+  proposedPaymentHeadCode: string | null;
+  changedFields: Readonly<{
+    assessmentYear: boolean;
+    circle: boolean;
+    paymentHead: boolean;
+  }>;
+  reason: string;
+  idempotencyKey: string;
+}>;
+
+export type TypedOfficeCorrectionReceipt = Readonly<{
+  caseId: string;
+  queued: true;
+  replayed: boolean;
+  deliveryState: string | null;
+  submittedAt: string | null;
+}>;
+
+function classifyRpcError(error: { code?: string; message?: string; details?: string }): TypedCorrectionSubmitError {
+  const code = String(error.code ?? '').toUpperCase();
+  const message = String(error.message ?? '').trim();
+  const lower = `${code} ${message}`.toLowerCase();
+
+  if (
+    code === '42883' ||
+    code === 'PGRST202' ||
+    lower.includes('could not find the function') ||
+    (lower.includes('payment_v1_office_initiate_typed_correction') && lower.includes('does not exist'))
+  ) {
+    return new TypedCorrectionSubmitError(
+      'CONTRACT_UNAVAILABLE',
+      'Typed Office correction RPC (payment_v1_office_initiate_typed_correction) is not deployed on the connected SQL database.',
+      message,
+    );
+  }
+  if (
+    code === 'PGRST301' ||
+    code === '401' ||
+    lower.includes('jwt') ||
+    lower.includes('expired') ||
+    lower.includes('sign-in') ||
+    lower.includes('session')
+  ) {
+    return new TypedCorrectionSubmitError(
+      'SESSION_EXPIRED',
+      'Officer session has expired. Sign in again before retrying.',
+      message,
+    );
+  }
+  if (
+    code === '42501' ||
+    code === '403' ||
+    lower.includes('maker') ||
+    lower.includes('approver') ||
+    lower.includes('permission') ||
+    lower.includes('not authorized') ||
+    lower.includes('denied') ||
+    lower.includes('role')
+  ) {
+    return new TypedCorrectionSubmitError(
+      'ROLE_DENIED',
+      'Your current Office review role is not permitted to submit ordinary payment correction requests.',
+      message,
+    );
+  }
+  if (
+    code === '22023' ||
+    code === '23514' ||
+    code === 'P0001' ||
+    lower.includes('invalid') ||
+    lower.includes('must be') ||
+    lower.includes('required')
+  ) {
+    return new TypedCorrectionSubmitError(
+      'VALIDATION_ERROR',
+      message || 'Correction request failed server-side validation.',
+      message,
+    );
+  }
+  return new TypedCorrectionSubmitError(
+    'TRANSPORT_ERROR',
+    message || 'Unable to reach the Office correction service.',
+    message,
+  );
+}
+
+/**
+ * Submit an ordinary typed payment correction request against the canonical typed RPC
+ * (`payment_v1_office_initiate_typed_correction`).
+ *
+ * Honesty contract:
+ * - Never fabricates `requested_outcome` or `evidence_note`
+ * - Never copies `reason` into an evidence column to satisfy legacy `payment_v1_office_initiate_correction`
+ * - Fails closed with `CONTRACT_UNAVAILABLE` if the typed RPC is not yet deployed on SQL
+ */
+export async function submitTypedOfficeInitiatedCorrection(
+  input: TypedOfficeCorrectionSubmission,
+): Promise<TypedOfficeCorrectionReceipt> {
+  if (!isSharedAuditMode()) {
+    throw new TypedCorrectionSubmitError(
+      'SQL_UNAVAILABLE',
+      'Connected Office correction SQL is unavailable in this workspace mode.',
+    );
+  }
+
+  let db: Awaited<ReturnType<typeof authenticatedClient>>;
+  try {
+    db = await authenticatedClient();
+  } catch (error) {
+    throw new TypedCorrectionSubmitError(
+      'SESSION_EXPIRED',
+      error instanceof Error ? error.message : 'Verified Office officer sign-in is required',
+    );
+  }
+
+  const trimmedReason = input.reason.trim();
+  const reasonBytes = typeof TextEncoder !== 'undefined'
+    ? new TextEncoder().encode(trimmedReason).length
+    : trimmedReason.length;
+  const hasAnyChange = Boolean(
+    input.changedFields.assessmentYear ||
+    input.changedFields.circle ||
+    input.changedFields.paymentHead,
+  );
+
+  if (
+    !uuidPattern.test(input.paymentId) ||
+    !uuidPattern.test(input.idempotencyKey) ||
+    !/^\d{12,13}$/.test(input.taxpayerTin) ||
+    !input.originalReference.trim() ||
+    !hasAnyChange ||
+    trimmedReason.length < 10 ||
+    trimmedReason.length > 1000 ||
+    reasonBytes > 4000 ||
+    (input.proposedCircle !== null && input.proposedCircle.length > 120)
+  ) {
+    throw new TypedCorrectionSubmitError(
+      'VALIDATION_ERROR',
+      'Complete a verified payment, at least one changed value, and a valid correction reason.',
+    );
+  }
+
+  let rpcResult: { data: unknown; error: { code?: string; message?: string; details?: string } | null };
+  try {
+    rpcResult = await db.rpc('payment_v1_office_initiate_typed_correction', {
+      p_payment_id: input.sourcePaymentId,
+      p_taxpayer_tin: input.taxpayerTin,
+      p_original_reference: input.originalReference,
+      p_allocation_id: input.allocationId,
+      p_allocation_index: input.allocationIndex,
+      p_current_assessment_year: input.currentAssessmentYear,
+      p_proposed_assessment_year: input.proposedAssessmentYear,
+      p_current_circle: input.currentCircle,
+      p_proposed_circle: input.proposedCircle,
+      p_current_payment_head_code: input.currentPaymentHeadCode,
+      p_proposed_payment_head_code: input.proposedPaymentHeadCode,
+      p_reason: trimmedReason,
+      p_idempotency_key: input.idempotencyKey,
+    });
+  } catch (error) {
+    throw new TypedCorrectionSubmitError(
+      'TRANSPORT_ERROR',
+      error instanceof Error ? error.message : 'Network error while submitting correction request.',
+    );
+  }
+
+  if (rpcResult.error) {
+    throw classifyRpcError(rpcResult.error);
+  }
+
+  const data = rpcResult.data as Record<string, unknown> | null;
+  if (!data || typeof data !== 'object' || !uuidPattern.test(String(data.caseId ?? '')) || data.queued !== true) {
+    throw new TypedCorrectionSubmitError(
+      'UNCONFIRMED',
+      'Office SQL did not confirm durable receipt of the correction request.',
+    );
+  }
+
+  return {
+    caseId: String(data.caseId),
+    queued: true,
+    replayed: data.replayed === true,
+    deliveryState: typeof data.deliveryState === 'string' ? data.deliveryState : null,
+    submittedAt: typeof data.createdAt === 'string' ? data.createdAt : null,
+  };
+}
+
