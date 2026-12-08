@@ -4,6 +4,7 @@ on:
     branches: [main]
     paths:
       - 'supabase/migrations/20261204130000_office_direct_super_admin_correction.sql'
+      - 'supabase/migrations/20261209030001_office_typed_correction_form_contract.sql'
       - 'supabase/functions/demo-story1-office/index.ts'
       - 'supabase/functions/payment-command-bridge/index.ts'
       - 'tests/integration/officeSuperAdminDirectCandidate.sql'
@@ -61,4 +62,5 @@ jobs:
         run: |
           set -euo pipefail
           psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeSuperAdminDirectCandidate.sql
+          psql -X -v ON_ERROR_STOP=1 -f supabase/migrations/20261209030001_office_typed_correction_form_contract.sql
           psql -X -v ON_ERROR_STOP=1 -f tests/integration/officeSuperAdminDirectAcceptance.sql
