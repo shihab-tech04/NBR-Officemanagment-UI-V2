@@ -437,12 +437,16 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   };
   const submitCorrectionDecision=async()=>{
     if(!correctionDecision)return;
+    const inquiry=officeCorrectionQueue.items.find(item=>item.requestId===correctionDecision.requestId);
+    if(!officeCorrectionQueue.enabled||!inquiry?.availableActions.includes(correctionDecision.action)){
+      setCorrectionDecisionError(t('officeCorrectionDecisionFailed'));return;
+    }
     const reason=correctionDecisionReason.trim();
     if(reason.length<5||reason.length>1000){setCorrectionDecisionError(t('officeCorrectionReasonError'));return;}
     setCorrectionDecisionSubmitting(true);setCorrectionDecisionError('');
     try{
       await submitOfficeCorrectionDecision(correctionDecision.requestId,correctionDecision.action,
-        reason,correctionDecision.idempotencyKey);
+        reason,correctionDecision.idempotencyKey,inquiry.caseKind);
       setCorrectionDecision(null);setCorrectionDecisionReason('');setDetails(null);
       setCorrectionRefreshKey(value=>value+1);
     }catch(error){
@@ -661,7 +665,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     key:'office-initiation:'+item.caseId,id:'COR-'+item.caseId.slice(0,8).toUpperCase(),
     taxpayer:item.originalReference,reference:item.originalReference,
     reason:item.reason,requested_outcome:item.requestedOutcome,
-    evidence:item.evidenceNote,amount:'—',
+    evidence:item.evidenceNote??'—',amount:'—',
     stage:item.deliveryState,status:item.deliveryState==='ACKNOWLEDGED'
       ?(i18n.resolvedLanguage?.startsWith('bn')?'করদাতার নিশ্চিতকরণের অপেক্ষায়':'Awaiting taxpayer claim')
       :(i18n.resolvedLanguage?.startsWith('bn')?'Taxpayer SQL সিঙ্ক অপেক্ষমাণ':'Taxpayer SQL synchronization pending'),
