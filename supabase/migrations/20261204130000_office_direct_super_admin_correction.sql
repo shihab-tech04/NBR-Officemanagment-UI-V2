@@ -326,9 +326,12 @@ BEGIN
   RETURN true;
 END;
 $function$;
-CREATE OR REPLACE FUNCTION public.payment_v1_office_initiate_correction(
+-- Legacy cases still require evidence. Typed cases may have no separate evidence note.
+ALTER TABLE payment_sync.office_initiated_corrections ALTER COLUMN evidence_note DROP NOT NULL;
+CREATE FUNCTION payment_sync.enqueue_verified_office_correction(
  p_payment_id uuid,p_taxpayer_tin text,p_original_reference text,
- p_reason text,p_requested_outcome text,p_evidence_note text,p_idempotency_key uuid
+ p_reason text,p_requested_outcome text,p_evidence_note text,p_idempotency_key uuid,
+ p_typed boolean
 ) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
 AS $office$
 DECLARE v_actor uuid := auth.uid();v_origin text;v_role text;
@@ -352,8 +355,9 @@ BEGIN
     p_taxpayer_tin IS NULL OR p_taxpayer_tin !~ '^[0-9]{12,13}$' OR
     v_reason IS NULL OR char_length(v_reason) NOT BETWEEN 10 AND 1000 OR
     v_outcome IS NULL OR char_length(v_outcome) NOT BETWEEN 10 AND 600 OR
-    p_evidence_note IS NULL OR char_length(btrim(p_evidence_note)) NOT BETWEEN 10 AND 2000 OR
-    octet_length(p_evidence_note)>8000 THEN
+    p_typed IS NULL OR (p_evidence_note IS NULL AND NOT p_typed) OR
+    (p_evidence_note IS NOT NULL AND (char_length(btrim(p_evidence_note)) NOT BETWEEN 10 AND 2000 OR
+    octet_length(p_evidence_note)>8000)) OR octet_length(v_reason)>4000 THEN
    RAISE EXCEPTION 'Invalid Office correction inputs';
  END IF;
  IF NOT EXISTS (
@@ -410,6 +414,17 @@ BEGIN
    'status','AWAITING_TAXPAYER_SOURCE_VERIFICATION');
 END;
 $office$;
+REVOKE ALL ON FUNCTION payment_sync.enqueue_verified_office_correction(uuid,text,text,text,text,text,uuid,boolean) FROM PUBLIC,anon,authenticated,service_role;
+
+-- Preserve the deployed seven-argument ABI and all legacy evidence validation.
+CREATE OR REPLACE FUNCTION public.payment_v1_office_initiate_correction(
+ p_payment_id uuid,p_taxpayer_tin text,p_original_reference text,
+ p_reason text,p_requested_outcome text,p_evidence_note text,p_idempotency_key uuid
+) RETURNS jsonb LANGUAGE sql VOLATILE SECURITY DEFINER SET search_path TO ''
+AS $legacy$
+ SELECT payment_sync.enqueue_verified_office_correction(p_payment_id,p_taxpayer_tin,p_original_reference,
+  p_reason,p_requested_outcome,p_evidence_note,p_idempotency_key,false);
+$legacy$;
 ALTER TABLE payment_sync.office_initiated_corrections ADD COLUMN source_applied_correction jsonb;
 CREATE OR REPLACE FUNCTION public.payment_v1_office_initiated_correction_history(
  p_limit integer DEFAULT 50
@@ -535,8 +550,8 @@ BEGIN
  -- Existing case creation supplies the authoritative actor, parent, reference,
  -- idempotency and original signed envelope. Add typed values atomically
  -- before the outbox becomes visible to its existing dispatcher.
- v_queued:=public.payment_v1_office_initiate_correction(p_payment_id,p_taxpayer_tin,p_original_reference,
-   p_reason,p_requested_outcome,p_evidence_note,p_idempotency_key);
+ v_queued:=payment_sync.enqueue_verified_office_correction(p_payment_id,p_taxpayer_tin,p_original_reference,
+   p_reason,p_requested_outcome,p_evidence_note,p_idempotency_key,true);
  v_case_id:=(v_queued->>'caseId')::uuid;
  SELECT o.payload INTO v_payload FROM payment_sync.control_outbox o WHERE o.message_id=v_case_id FOR UPDATE;
  IF NOT FOUND OR v_payload->>'commandType' IS DISTINCT FROM 'OFFICE_CORRECTION_INITIATED' THEN
@@ -554,6 +569,50 @@ END;
 $typed$;
 REVOKE ALL ON FUNCTION public.payment_v1_office_initiate_correction(uuid,text,text,text,text,text,uuid,jsonb) FROM PUBLIC,anon,authenticated,service_role;
 GRANT EXECUTE ON FUNCTION public.payment_v1_office_initiate_correction(uuid,text,text,text,text,text,uuid,jsonb) TO authenticated;
+
+-- Exact ABI used by the approved ten-field Office form on current Main.
+-- The legacy requested outcome is a deterministic rendering of actual proposed
+-- values, not a new user field. No separate evidence is invented.
+CREATE FUNCTION public.payment_v1_office_initiate_typed_correction(
+ p_payment_id uuid,p_taxpayer_tin text,p_original_reference text,
+ p_allocation_id text,p_allocation_index integer,
+ p_current_assessment_year text,p_proposed_assessment_year text,
+ p_current_circle text,p_proposed_circle text,
+ p_current_payment_head_code text,p_proposed_payment_head_code text,
+ p_reason text,p_idempotency_key uuid
+) RETURNS jsonb LANGUAGE plpgsql VOLATILE SECURITY DEFINER SET search_path TO ''
+AS $canonical_typed$
+DECLARE
+ v_year text:=coalesce(p_current_assessment_year,'');
+ v_circle text:=coalesce(p_current_circle,'');
+ v_head text:=coalesce(p_current_payment_head_code,'');
+ v_new_year text:=coalesce(nullif(btrim(p_proposed_assessment_year),''),v_year);
+ v_new_circle text:=coalesce(nullif(btrim(p_proposed_circle),''),v_circle);
+ v_new_head text:=coalesce(nullif(btrim(p_proposed_payment_head_code),''),v_head);
+ v_outcome text; v_queued jsonb; v_delivery text; v_created timestamptz;
+BEGIN
+ IF NOT payment_sync.is_existing_correction_super_admin() THEN
+   RAISE EXCEPTION 'Verified Office Super Admin required' USING ERRCODE='42501';
+ END IF;
+ v_outcome:=concat_ws('; ',
+   CASE WHEN v_new_year IS DISTINCT FROM v_year THEN 'Assessment year: '||v_new_year END,
+   CASE WHEN v_new_circle IS DISTINCT FROM v_circle THEN 'Circle: '||v_new_circle END,
+   CASE WHEN v_new_head IS DISTINCT FROM v_head THEN 'Payment head: '||v_new_head END);
+ -- The existing typed overload is the authoritative source and no-op validator.
+ v_queued:=public.payment_v1_office_initiate_correction(
+   p_payment_id,p_taxpayer_tin,p_original_reference,p_reason,v_outcome,NULL::text,p_idempotency_key,
+   jsonb_build_object('allocationId',p_allocation_id,'allocationIndex',p_allocation_index,
+    'currentAY',v_year,'currentCircle',v_circle,'currentHeadCode',v_head,
+    'proposedAY',v_new_year,'proposedCircle',v_new_circle,'proposedHeadCode',v_new_head));
+ SELECT o.delivery_state,c.created_at INTO STRICT v_delivery,v_created
+ FROM payment_sync.office_initiated_corrections c
+ JOIN payment_sync.control_outbox o ON o.message_id=c.case_id
+ WHERE c.case_id=(v_queued->>'caseId')::uuid AND c.initiated_by=auth.uid();
+ RETURN v_queued||jsonb_build_object('deliveryState',v_delivery,'createdAt',v_created);
+END;
+$canonical_typed$;
+REVOKE ALL ON FUNCTION public.payment_v1_office_initiate_typed_correction(uuid,text,text,text,integer,text,text,text,text,text,text,text,uuid) FROM PUBLIC,anon,authenticated,service_role;
+GRANT EXECUTE ON FUNCTION public.payment_v1_office_initiate_typed_correction(uuid,text,text,text,integer,text,text,text,text,text,text,text,uuid) TO authenticated;
 
 -- A typed command is final only after the originating source returns the exact applied projection.
 CREATE OR REPLACE FUNCTION public.payment_v1_internal_ack_typed_office_correction(

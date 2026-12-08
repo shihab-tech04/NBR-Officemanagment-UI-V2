@@ -43,6 +43,11 @@ BEGIN
   RAISE EXCEPTION 'Unrelated account unexpectedly initiated a typed correction';
  EXCEPTION WHEN insufficient_privilege THEN NULL;
  END;
+ BEGIN
+  PERFORM public.payment_v1_office_initiate_typed_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','line-1',0,'2025-2026','2026-2027','Circle A','Circle B','HEAD-A','HEAD-C','Valid typed reason','90000000-0000-4000-8000-000000000025');
+  RAISE EXCEPTION 'Unrelated account unexpectedly initiated a canonical typed correction';
+ EXCEPTION WHEN insufficient_privilege THEN NULL;
+ END;
 END;
 $deny$;
 SELECT set_config('request.jwt.claim.sub','a05f8fc6-a134-4a43-9b94-54881d858783',true);
@@ -65,6 +70,10 @@ BEGIN
  END;
  c:=public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000003','111111111111','SYN-DIRECT-003','Valid correction reason','Correct assessment year','Verified evidence note','90000000-0000-4000-8000-000000000024');
  IF c->>'queued' IS DISTINCT FROM 'true' THEN RAISE EXCEPTION 'Direct initiation not queued'; END IF;
+ BEGIN
+  PERFORM public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000003','111111111111','SYN-DIRECT-003','Valid correction reason','Correct assessment year',NULL::text,'90000000-0000-4000-8000-000000000026');
+  RAISE EXCEPTION 'Legacy missing evidence unexpectedly accepted';
+ EXCEPTION WHEN OTHERS THEN IF SQLERRM IS DISTINCT FROM 'Invalid Office correction inputs' THEN RAISE; END IF; END;
  h:=public.payment_v1_office_initiated_correction_history(20);
  IF h->>'role' IS DISTINCT FROM 'SUPER_ADMIN' OR jsonb_array_length(h->'items')<>1 OR h->'items'->0->>'officerRole' IS DISTINCT FROM 'SUPER_ADMIN' THEN RAISE EXCEPTION 'Direct initiation history mismatch'; END IF;
 END;
@@ -87,13 +96,14 @@ BEGIN
   EXCEPTION WHEN OTHERS THEN IF SQLERRM IS DISTINCT FROM expected THEN RAISE; END IF;
   END;
  END LOOP;
- a:=public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','Valid typed reason','Correct selected values','Verified evidence note','90000000-0000-4000-8000-000000000025',v);
- b:=public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','Valid typed reason','Correct selected values','Verified evidence note','90000000-0000-4000-8000-000000000025',v);
+ a:=public.payment_v1_office_initiate_typed_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','line-1',0,'2025-2026','2026-2027','Circle A','Circle B','HEAD-A','HEAD-C','Valid typed reason','90000000-0000-4000-8000-000000000025');
+ b:=public.payment_v1_office_initiate_typed_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','line-1',0,'2025-2026','2026-2027','Circle A','Circle B','HEAD-A','HEAD-C','Valid typed reason','90000000-0000-4000-8000-000000000025');
+ IF a->>'deliveryState' IS NULL OR a->>'createdAt' IS NULL THEN RAISE EXCEPTION 'Typed durable receipt incomplete'; END IF;
  IF a->>'queued'<>'true' OR b->>'replayed'<>'true' OR a->>'caseId' IS DISTINCT FROM b->>'caseId' THEN
   RAISE EXCEPTION 'Typed command idempotency mismatch';
  END IF;
  BEGIN
-  PERFORM public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','Valid typed reason','Correct selected values','Verified evidence note','90000000-0000-4000-8000-000000000025',v||'{"proposedHeadCode":"HEAD-D"}'::jsonb);
+  PERFORM public.payment_v1_office_initiate_correction('90000000-0000-4000-8000-000000000004','111111111111','SYN-TYPED-004','Valid typed reason','Assessment year: 2026-2027; Circle: Circle B; Payment head: HEAD-C',NULL::text,'90000000-0000-4000-8000-000000000025',v||'{"proposedHeadCode":"HEAD-D"}'::jsonb);
   RAISE EXCEPTION 'Conflicting typed replay accepted';
  EXCEPTION WHEN OTHERS THEN IF SQLERRM IS DISTINCT FROM 'Conflicting Office typed correction replay' THEN RAISE; END IF;
  END;
@@ -106,9 +116,15 @@ BEGIN
  IF (SELECT count(*) FROM payment_sync.control_outbox WHERE payload->>'commandType'='OFFICE_CORRECTION_INITIATED' AND payload ? 'typedCorrection')<>1 OR NOT EXISTS(
    SELECT 1 FROM payment_sync.control_outbox WHERE payload->>'sourcePaymentId'='90000000-0000-4000-8000-000000000004'
    AND payload->>'officerRole'='SUPER_ADMIN' AND payload->>'taxpayerTin'='111111111111'
+   AND payload->>'requestedOutcome'='Assessment year: 2026-2027; Circle: Circle B; Payment head: HEAD-C'
+   AND payload->'evidenceNote'='null'::jsonb
    AND payload->'typedCorrection'='{"allocationIndex":0,"allocationId":"line-1","currentAY":"2025-2026","currentCircle":"Circle A","currentHeadCode":"HEAD-A","proposedAY":"2026-2027","proposedCircle":"Circle B","proposedHeadCode":"HEAD-C"}'::jsonb
  ) THEN RAISE EXCEPTION 'Typed source command missing or duplicated'; END IF;
- IF has_function_privilege('anon','public.payment_v1_office_initiate_correction(uuid,text,text,text,text,text,uuid,jsonb)','execute') THEN RAISE EXCEPTION 'Typed RPC anonymous access'; END IF;
+ IF has_function_privilege('anon','public.payment_v1_office_initiate_correction(uuid,text,text,text,text,text,uuid,jsonb)','execute')
+ OR has_function_privilege('anon','public.payment_v1_office_initiate_typed_correction(uuid,text,text,text,integer,text,text,text,text,text,text,text,uuid)','execute')
+ OR has_function_privilege('authenticated','payment_sync.enqueue_verified_office_correction(uuid,text,text,text,text,text,uuid,boolean)','execute')
+ THEN RAISE EXCEPTION 'Typed RPC anonymous or internal access'; END IF;
+ IF NOT EXISTS (SELECT 1 FROM payment_sync.office_initiated_corrections c JOIN payment_sync.control_outbox o ON o.message_id=c.case_id WHERE o.payload ? 'typedCorrection' AND c.evidence_note IS NULL) THEN RAISE EXCEPTION 'Typed absent evidence was not preserved'; END IF;
  IF (SELECT count(*) FROM payment_sync.officer_decisions)<>2 OR
  EXISTS(SELECT 1 FROM payment_sync.officer_decisions WHERE officer_role<>'SUPER_ADMIN' OR action_code NOT IN ('APPROVE','REJECT')) THEN RAISE EXCEPTION 'Unexpected decision or actor'; END IF;
  IF EXISTS (SELECT 1 FROM payment_sync.correction_mirrors WHERE review_state<>'PENDING_OFFICER') THEN RAISE EXCEPTION 'Decision displayed as final before source ACK'; END IF;
