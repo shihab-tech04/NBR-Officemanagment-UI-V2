@@ -54,6 +54,8 @@ export type OfficeCorrectionQueue = {
   enabled: boolean;
   role: "MAKER" | "REVIEWER" | "APPROVER" | "SUPER_ADMIN" | null;
   items: OfficeCorrectionInquiry[];
+  /** Verified ordinary lane read; a report-only Super Admin session is insufficient. */
+  ordinaryCorrectionsRead?: true;
 };
 
 const validActions = new Set<CorrectionReviewAction>([
@@ -172,7 +174,8 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
     });
     const actions = row.availableActions.filter((action): action is CorrectionReviewAction =>
       typeof action === "string" && validActions.has(action as CorrectionReviewAction));
-    if (actions.length !== row.availableActions.length) {
+    if (actions.length !== row.availableActions.length ||
+        (response.role === "SUPER_ADMIN" && actions.some(action => action !== "APPROVE" && action !== "REJECT"))) {
       throw new Error("Unsupported correction review action");
     }
     return {
@@ -207,6 +210,10 @@ function asCorrectionQueuePage(value: unknown): CorrectionQueuePage {
 }
 
 async function authenticatedClient() {
+  if (!isSharedAuditMode()) {
+    if (!(await isVerifiedOfficeCmsPublisher())) throw new Error("Verified Office Super Admin sign-in is required");
+    return getOfficeCmsAuthClient();
+  }
   const db = getAuditSqlClient();
   const { data, error } = await db.auth.getUser();
   if (error || !data.user || data.user.is_anonymous) {
@@ -226,36 +233,62 @@ export async function listOfficeCorrectionInquiries(): Promise<OfficeCorrectionQ
   const items: OfficeCorrectionInquiry[] = [];
   let cursor: CorrectionQueueCursor | null = null;
   let role: OfficeCorrectionQueue["role"] = null;
-  for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
-    const { data, error } = await db.rpc(direct?"payment_v1_original_report_queue_page":"payment_v1_correction_queue_page", {
-      p_limit: pageSize,
-      p_after_received_at: cursor?.receivedAt ?? null,
-      p_after_request_id: cursor?.requestId ?? null,
-    });
-    if (error) throw new Error(`Office correction queue failed: ${error.message}`);
-    const page = asCorrectionQueuePage(data);
-    if(direct && (page.role!=="SUPER_ADMIN" || page.items.some(item=>item.caseKind!=="UNSOLICITED_PAYMENT_REPORT"||item.availableActions.some(a=>a!=="APPROVE"&&a!=="REJECT")))) throw Error("Unexpected original report authority");
-    if(!direct && page.role==="SUPER_ADMIN") throw Error("Unexpected shared correction role");
-    if (role !== null && role !== page.role) {
-      throw new Error("Office correction role changed during history pagination; retry");
-    }
-    role = page.role;
-    for (const item of page.items) {
-      if (seenCases.has(item.requestId)) {
-        throw new Error("Duplicate correction case across history pages; retry");
+  const lanes = direct
+    ? ["payment_v1_original_report_queue_page", "payment_v1_correction_queue_page"]
+    : ["payment_v1_correction_queue_page"];
+  let ordinaryCorrectionsRead = false;
+  for (const lane of lanes) {
+    cursor = null;
+    seenCursors.clear();
+    let complete = false;
+    const ordinary = lane === "payment_v1_correction_queue_page";
+    for (let pageNumber = 0; pageNumber < maxPages; pageNumber++) {
+      const { data, error } = await db.rpc(lane, {
+        p_limit: pageSize,
+        p_after_received_at: cursor?.receivedAt ?? null,
+        p_after_request_id: cursor?.requestId ?? null,
+      });
+      if (error) {
+        // Keep the independently authorized report lane readable before the
+        // paired SQL deployment. Only an explicit role/contract denial on the
+        // first ordinary page can represent a report-only session.
+        if (direct && ordinary && pageNumber === 0 &&
+            ["42501", "42883", "PGRST202"].includes(String(error.code ?? ""))) {
+          complete = true;
+          break;
+        }
+        throw new Error(`Office correction queue failed: ${error.message}`);
       }
-      seenCases.add(item.requestId);
-      items.push(item);
+      const page = asCorrectionQueuePage(data);
+      if (direct && (page.role !== "SUPER_ADMIN" ||
+          page.items.some(item => item.caseKind !== (ordinary ? "CORRECTION_REVIEW" : "UNSOLICITED_PAYMENT_REPORT") ||
+            item.availableActions.some(action => action !== "APPROVE" && action !== "REJECT")))) {
+        throw new Error("Unexpected direct correction authority");
+      }
+      if (!direct && page.role === "SUPER_ADMIN" &&
+          page.items.some(item => item.caseKind !== "CORRECTION_REVIEW")) {
+        throw new Error("Unexpected shared correction role");
+      }
+      if (role !== null && role !== page.role) throw new Error("Office correction role changed during history pagination; retry");
+      role = page.role;
+      for (const item of page.items) {
+        if (seenCases.has(item.requestId)) throw new Error("Duplicate correction case across history pages; retry");
+        seenCases.add(item.requestId);
+        items.push(item);
+      }
+      if (page.nextCursor === null) {
+        complete = true;
+        if (ordinary && page.role === "SUPER_ADMIN") ordinaryCorrectionsRead = true;
+        break;
+      }
+      const cursorKey = page.nextCursor.receivedAt + "|" + page.nextCursor.requestId;
+      if (seenCursors.has(cursorKey) || page.items.length === 0) throw new Error("Correction history page did not advance; retry");
+      seenCursors.add(cursorKey);
+      cursor = page.nextCursor;
     }
-    if (page.nextCursor === null) return { enabled: true, role, items };
-    const cursorKey = page.nextCursor.receivedAt + "|" + page.nextCursor.requestId;
-    if (seenCursors.has(cursorKey) || page.items.length === 0) {
-      throw new Error("Correction history page did not advance; retry");
-    }
-    seenCursors.add(cursorKey);
-    cursor = page.nextCursor;
+    if (!complete) throw new Error("Correction history exceeds the safe retrieval limit");
   }
-  throw new Error("Correction history exceeds the safe retrieval limit");
+  return { enabled: true, role, items, ...(ordinaryCorrectionsRead ? { ordinaryCorrectionsRead: true as const } : {}) };
 }
 
 export async function submitOfficeCorrectionDecision(
@@ -263,12 +296,13 @@ export async function submitOfficeCorrectionDecision(
   action: CorrectionReviewAction,
   reason: string,
   idempotencyKey: string,
+  caseKind?: OfficeCorrectionInquiry["caseKind"],
 ): Promise<{ messageId: string; queued: boolean; replayed: boolean }> {
   const direct=!isSharedAuditMode();
   if(direct && (!await isVerifiedOfficeCmsPublisher() || !["APPROVE","REJECT"].includes(action))) throw Error("Verified Super Admin report decision required");
-  if(!direct && action==="APPROVE") throw Error("Direct report decision requires verified Super Admin session");
+  if(!direct && action==="APPROVE" && caseKind!=="CORRECTION_REVIEW") throw Error("Direct report decision requires verified Super Admin session");
   const db=direct?getOfficeCmsAuthClient():await authenticatedClient();
-  const { data, error } = await db.rpc(direct?"payment_v1_original_report_action":"payment_v1_correction_officer_action", {
+  const { data, error } = await db.rpc(direct&&caseKind!=="CORRECTION_REVIEW"?"payment_v1_original_report_action":"payment_v1_correction_officer_action", {
     p_request_id: requestId,
     p_action: action,
     p_reason: reason,
@@ -290,7 +324,7 @@ export async function submitOfficeCorrectionDecision(
  * validates the payment and its verified account owner claims the case. */
 export type OfficeInitiatedCorrection = Readonly<{
   caseId:string; sourcePaymentId:string; originalReference:string; taxpayerTin:string;
-  reason:string; requestedOutcome:string; evidenceNote:string; officerRole:string;
+  reason:string; requestedOutcome:string; evidenceNote:string|null; officerRole:string;
   createdAt:string; deliveryState:string; sourceConfirmed:boolean;
   sourceReviewState:string|null;
 }>;
@@ -323,7 +357,7 @@ export async function submitOfficeInitiatedCorrection(input:Readonly<{
 }
 
 export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCorrection[]> {
-  if(!isSharedAuditMode())return [];
+  if(!isSharedAuditMode() && !(await isVerifiedOfficeCmsPublisher()))return [];
   const db=await authenticatedClient();
   const {data,error}=await db.rpc('payment_v1_office_initiated_correction_history',{p_limit:100});
   if(error)throw Error(`Office initiation history failed: ${error.message}`);
@@ -333,7 +367,7 @@ export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCo
        !uuidPattern.test(String(item.sourcePaymentId??''))||
        typeof item.originalReference!=='string'||!/^\d{12,13}$/.test(String(item.taxpayerTin??''))||
        typeof item.reason!=='string'||typeof item.requestedOutcome!=='string'||
-       typeof item.evidenceNote!=='string'||typeof item.createdAt!=='string'||
+       (typeof item.evidenceNote!=='string'&&!(item.evidenceNote===null&&item.typedCorrection&&typeof item.typedCorrection==='object'))||typeof item.createdAt!=='string'||
        typeof item.deliveryState!=='string'||typeof item.sourceConfirmed!=='boolean')
       throw Error('Invalid Office initiated correction history item');
     return {caseId:item.caseId as string,sourcePaymentId:item.sourcePaymentId as string,
@@ -351,15 +385,17 @@ export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCo
  * direct unsolicited-payment report access).
  */
 export function canReadOrdinaryCorrections(queue: OfficeCorrectionQueue): boolean {
-  return Boolean(queue.enabled && queue.role !== null && queue.role !== 'SUPER_ADMIN');
+  return Boolean(queue.enabled && queue.role !== null && (queue.role !== 'SUPER_ADMIN' || queue.ordinaryCorrectionsRead === true));
 }
 
 /**
  * Capability gate for initiating an ordinary Office payment correction.
- * Matches server-side Maker/Approver authority; Super Admin and Reviewer cannot initiate.
+ * The verified direct Super Admin capability is required for the new lane.
+ * Preserve the existing legacy shared-mode gate until its compatible cutover;
+ * the server remains authoritative and rejects any unauthorized write.
  */
 export function canInitiateOrdinaryCorrection(queue: OfficeCorrectionQueue): boolean {
-  return Boolean(queue.enabled && (queue.role === 'MAKER' || queue.role === 'APPROVER'));
+  return Boolean(queue.enabled && ((queue.role === 'SUPER_ADMIN' && queue.ordinaryCorrectionsRead === true) || queue.role === 'MAKER' || queue.role === 'APPROVER'));
 }
 
 export type TypedCorrectionSubmitErrorCode =
@@ -492,10 +528,10 @@ function classifyRpcError(error: { code?: string; message?: string; details?: st
 export async function submitTypedOfficeInitiatedCorrection(
   input: TypedOfficeCorrectionSubmission,
 ): Promise<TypedOfficeCorrectionReceipt> {
-  if (!isSharedAuditMode()) {
+  if (!isSharedAuditMode() && !(await isVerifiedOfficeCmsPublisher())) {
     throw new TypedCorrectionSubmitError(
-      'SQL_UNAVAILABLE',
-      'Connected Office correction SQL is unavailable in this workspace mode.',
+      'ROLE_DENIED',
+      'Verified Office Super Admin sign-in is required for ordinary correction.',
     );
   }
 

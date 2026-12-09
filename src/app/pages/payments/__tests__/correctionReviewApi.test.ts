@@ -304,12 +304,13 @@ describe("P6 Office initiated correction is durable, bounded and identity scoped
 
 describe("R10 original report Super Admin session",()=>{
  it("uses only the verified Office session and direct report actions",async()=>{
-  const client=setupClient([{data:{role:"SUPER_ADMIN",items:[{...correction,caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]}],nextCursor:null},error:null},{data:{messageId:"decision",queued:true},error:null}]);
+  const client=setupClient([{data:{role:"SUPER_ADMIN",items:[{...correction,caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]}],nextCursor:null},error:null},{data:null,error:{code:"42501",message:"Ordinary correction role not available"} as never},{data:{messageId:"decision",queued:true},error:null}]);
   vi.mocked(isSharedAuditMode).mockReturnValue(false);
   vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);
   vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
   await expect(listOfficeCorrectionInquiries()).resolves.toMatchObject({role:"SUPER_ADMIN",items:[{availableActions:["APPROVE","REJECT"]}]});
   expect(client.rpc).toHaveBeenCalledWith("payment_v1_original_report_queue_page",expect.anything());
+  expect(client.rpc).toHaveBeenCalledWith("payment_v1_correction_queue_page",expect.anything());
   await expect(submitOfficeCorrectionDecision(correction.requestId,"APPROVE","Valid report decision","request")).resolves.toMatchObject({queued:true});
   expect(client.rpc).toHaveBeenCalledWith("payment_v1_original_report_action",expect.objectContaining({p_action:"APPROVE"}));
   await expect(submitOfficeCorrectionDecision(correction.requestId,"MAKER_ACKNOWLEDGE","Valid report decision","request")).rejects.toThrow();
@@ -343,11 +344,13 @@ describe("Typed ordinary Office correction RPC contract & capabilities", async (
     expect(api.canReadOrdinaryCorrections({ enabled: true, role: "APPROVER", items: [] })).toBe(true);
     expect(api.canReadOrdinaryCorrections({ enabled: true, role: "SUPER_ADMIN", items: [] })).toBe(false);
     expect(api.canReadOrdinaryCorrections({ enabled: false, role: null, items: [] })).toBe(false);
+    expect(api.canReadOrdinaryCorrections({ enabled: true, role: "SUPER_ADMIN", items: [], ordinaryCorrectionsRead: true })).toBe(true);
 
     expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "MAKER", items: [] })).toBe(true);
     expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "APPROVER", items: [] })).toBe(true);
     expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "REVIEWER", items: [] })).toBe(false);
     expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "SUPER_ADMIN", items: [] })).toBe(false);
+    expect(api.canInitiateOrdinaryCorrection({ enabled: true, role: "SUPER_ADMIN", items: [], ordinaryCorrectionsRead: true })).toBe(true);
   });
 
   it("calls payment_v1_office_initiate_typed_correction without fabricating requestedOutcome or evidenceNote", async () => {
@@ -386,6 +389,42 @@ describe("Typed ordinary Office correction RPC contract & capabilities", async (
     const sentParams = client.rpc.mock.calls[0][1] as Record<string, unknown>;
     expect(sentParams).not.toHaveProperty("p_requested_outcome");
     expect(sentParams).not.toHaveProperty("p_evidence_note");
+  });
+
+  it("routes verified ordinary decisions, typed submission and nullable evidence history through the actual Super Admin session", async () => {
+    const ordinary = {...correction,caseKind:"CORRECTION_REVIEW",availableActions:["APPROVE","REJECT"]};
+    const report = {...correction,requestId:"80000000-0000-4000-8000-000000000002",caseKind:"UNSOLICITED_PAYMENT_REPORT",availableActions:["APPROVE","REJECT"]};
+    const caseId="80000000-0000-4000-8000-000000000099";
+    const client=setupClient([
+      {data:{role:"SUPER_ADMIN",items:[report],nextCursor:null},error:null},
+      {data:{role:"SUPER_ADMIN",items:[ordinary],nextCursor:null},error:null},
+      {data:{messageId:"ordinary-decision",queued:true},error:null},
+      {data:{caseId,queued:true,deliveryState:"QUEUED"},error:null},
+      {data:{items:[{caseId,sourcePaymentId:validTypedPayload.sourcePaymentId,originalReference:validTypedPayload.originalReference,
+        taxpayerTin:validTypedPayload.taxpayerTin,reason:validTypedPayload.reason,requestedOutcome:"Assessment year: 2024-2025",
+        evidenceNote:null,typedCorrection:{allocationId:"alloc-1",allocationIndex:0,currentAY:"2025-26",proposedAY:"2024-2025",
+          currentCircle:"Circle-04",proposedCircle:"Circle-04",currentHeadCode:"1111101",proposedHeadCode:"1111101"},
+        officerRole:"SUPER_ADMIN",createdAt:"2026-12-09T00:00:00Z",deliveryState:"QUEUED",sourceConfirmed:false,sourceReviewState:null}]},error:null},
+    ]);
+    vi.mocked(isSharedAuditMode).mockReturnValue(false);
+    vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(true);
+    vi.mocked(getOfficeCmsAuthClient).mockReturnValue(client as never);
+    const queue=await api.listOfficeCorrectionInquiries();
+    expect(queue).toMatchObject({role:"SUPER_ADMIN",ordinaryCorrectionsRead:true,items:[{requestId:report.requestId},{requestId:ordinary.requestId}]});
+    expect(api.canInitiateOrdinaryCorrection(queue)).toBe(true);
+    await expect(api.submitOfficeCorrectionDecision(ordinary.requestId,"APPROVE","Verified ordinary decision","request","CORRECTION_REVIEW")).resolves.toMatchObject({queued:true});
+    expect(client.rpc).toHaveBeenCalledWith("payment_v1_correction_officer_action",expect.objectContaining({p_request_id:ordinary.requestId,p_action:"APPROVE"}));
+    await expect(api.submitTypedOfficeInitiatedCorrection(validTypedPayload)).resolves.toMatchObject({caseId,queued:true});
+    await expect(api.listOfficeInitiatedCorrections()).resolves.toMatchObject([{caseId,evidenceNote:null,sourceConfirmed:false}]);
+    expect(getAuditSqlClient).not.toHaveBeenCalled();
+  });
+
+  it("denies unverified direct typed submission without contacting SQL", async () => {
+    const client=setupClient();
+    vi.mocked(isSharedAuditMode).mockReturnValue(false);
+    vi.mocked(isVerifiedOfficeCmsPublisher).mockResolvedValue(false);
+    await expect(api.submitTypedOfficeInitiatedCorrection(validTypedPayload)).rejects.toMatchObject({code:"ROLE_DENIED"});
+    expect(client.rpc).not.toHaveBeenCalled();
   });
 
   it("fails closed with CONTRACT_UNAVAILABLE when the typed RPC is not deployed on SQL", async () => {
