@@ -62,6 +62,7 @@ import {
   type OfficeCorrectionQueue,
 } from './correctionReviewApi';
 import { OfficeCorrectionRequestModal } from './OfficeCorrectionRequestModal';
+import {visibleOfficeInitiations,officeInitiationStatus,officeInitiationChangeFields} from './officeInitiationHistory';
 import type { CorrectionTaxpayerScope } from './officeTypedCorrection';
 
 const money = (amount: number) => `৳${new Intl.NumberFormat('en-BD').format(amount)}`;
@@ -578,7 +579,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   const correctionStateLabel=(state:string)=>t(`officeCorrectionState.${state}`,{defaultValue:state.replace(/_/g,' ')});
   const caseCategories=partitionOfficeCorrectionCases(officeCorrectionQueue.items);
   const officeCorrectionRows:TableRow[]=officeCorrectionQueue.items.map((item:OfficeCorrectionInquiry)=>{
-    const isSuperPendingReport=item.caseKind==='UNSOLICITED_PAYMENT_REPORT'&&officeCorrectionQueue.role==='SUPER_ADMIN'&&item.reviewState==='PENDING_OFFICER';
+    const isSuperPendingReport=officeCorrectionQueue.role==='SUPER_ADMIN'&&item.reviewState==='PENDING_OFFICER';
     const effectiveStatus=item.pendingDelivery
       ?t('officeCorrectionDecisionPending')
       :isSuperPendingReport
@@ -623,7 +624,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
       created_at:displayEventDate(item.createdAt)||item.createdAt,
       review_state:item.pendingDelivery
         ?`${correctionStateLabel(item.reviewState)} (${t('officeCorrectionDecisionPending')})`
-        :correctionStateLabel(item.reviewState),
+        :effectiveStage,
       review_revision:item.reviewRevision,
       review_updated_at:displayEventDate(item.reviewUpdatedAt)||item.reviewUpdatedAt,
       pending_delivery:item.pendingDelivery
@@ -661,14 +662,14 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     :null;
   const taxpayerCorrectionIds=new Set((scopedTaxpayerCorrections??[]).map(item=>item.requestId));
   const taxpayerCorrectionRows=officeCorrectionRows.filter(row=>taxpayerCorrectionIds.has(String(row.__correctionInquiryId)));
-  const pendingInitiationRows:TableRow[]=officeInitiated.filter(item=>!item.sourceConfirmed).map(item=>({
+  const pendingInitiationRows:TableRow[]=visibleOfficeInitiations(officeInitiated,correctionCaseIds).map(item=>({
     key:'office-initiation:'+item.caseId,id:'COR-'+item.caseId.slice(0,8).toUpperCase(),
     taxpayer:item.originalReference,reference:item.originalReference,
     reason:item.reason,requested_outcome:item.requestedOutcome,
     evidence:item.evidenceNote??'—',amount:'—',
-    stage:item.deliveryState,status:item.deliveryState==='ACKNOWLEDGED'
-      ?(i18n.resolvedLanguage?.startsWith('bn')?'করদাতার নিশ্চিতকরণের অপেক্ষায়':'Awaiting taxpayer claim')
-      :(i18n.resolvedLanguage?.startsWith('bn')?'Taxpayer SQL সিঙ্ক অপেক্ষমাণ':'Taxpayer SQL synchronization pending'),
+    stage:item.sourceAppliedCorrection?correctionStateLabel('APPROVED'):item.deliveryState,
+    status:officeInitiationStatus(item,bnPreview?'bn':'en'),
+    ...officeInitiationChangeFields(item,bnPreview?'bn':'en'),
     source_payment_id:item.sourcePaymentId,
     created_at:item.createdAt,initiated_by_role:item.officerRole,
   }));

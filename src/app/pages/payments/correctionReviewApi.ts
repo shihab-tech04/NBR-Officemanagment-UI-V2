@@ -322,11 +322,23 @@ export async function submitOfficeCorrectionDecision(
 
 /** P6: office initiation remains evidence-pending until the original source
  * validates the payment and its verified account owner claims the case. */
+export type OfficeInitiationProposal = Readonly<{
+  allocationId:string|null; allocationIndex:number|null;
+  currentAY:string; currentCircle:string; currentHeadCode:string;
+  proposedAY:string; proposedCircle:string; proposedHeadCode:string;
+}>;
+export type OfficeInitiationApplied = Readonly<{
+  paymentId:string; decisionMessageId:string; sourceProject:'v2';
+  allocationId:string|null; allocationIndex:number|null;
+  assessmentYear:string; circle:string; headCode:string;
+}>;
 export type OfficeInitiatedCorrection = Readonly<{
   caseId:string; sourcePaymentId:string; originalReference:string; taxpayerTin:string;
   reason:string; requestedOutcome:string; evidenceNote:string|null; officerRole:string;
   createdAt:string; deliveryState:string; sourceConfirmed:boolean;
   sourceReviewState:string|null;
+  typedCorrection?:OfficeInitiationProposal|null;
+  sourceAppliedCorrection?:OfficeInitiationApplied|null;
 }>;
 
 const uuidPattern=/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -356,6 +368,44 @@ export async function submitOfficeInitiatedCorrection(input:Readonly<{
   return {caseId:data.caseId,queued:true,replayed:data.replayed===true};
 }
 
+// Preserve the source-bound SQL acknowledgement, never reconstruct application from a proposal.
+function readOfficeInitiationProjection(item:Record<string,unknown>): {
+  typedCorrection:OfficeInitiationProposal|null; sourceAppliedCorrection:OfficeInitiationApplied|null;
+} {
+  const proposal=item.typedCorrection, applied=item.sourceAppliedCorrection;
+  if(proposal==null){
+    if(applied!=null)throw Error('Applied correction without a typed proposal');
+    return {typedCorrection:null,sourceAppliedCorrection:null};
+  }
+  if(typeof proposal!=='object'||Array.isArray(proposal))throw Error('Invalid typed correction history');
+  const p=proposal as Record<string,unknown>;
+  if(!['currentAY','currentCircle','currentHeadCode','proposedAY','proposedCircle','proposedHeadCode'].every(key=>typeof p[key]==='string')||
+    !(p.allocationId===null||(typeof p.allocationId==='string'&&p.allocationId.length>0&&p.allocationId.length<=128))||
+    !(p.allocationIndex===null||(typeof p.allocationIndex==='number'&&Number.isSafeInteger(p.allocationIndex)&&p.allocationIndex>=0))||
+    (p.allocationId!==null&&p.allocationIndex===null))
+    throw Error('Invalid typed correction history');
+  const typedCorrection:OfficeInitiationProposal={
+    allocationId:p.allocationId as string|null, allocationIndex:p.allocationIndex as number|null,
+    currentAY:p.currentAY as string,currentCircle:p.currentCircle as string,currentHeadCode:p.currentHeadCode as string,
+    proposedAY:p.proposedAY as string,proposedCircle:p.proposedCircle as string,proposedHeadCode:p.proposedHeadCode as string,
+  };
+  if(applied==null){
+    if(item.sourceConfirmed===true||item.sourceReviewState==='APPROVED')throw Error('Missing source applied correction');
+    return {typedCorrection,sourceAppliedCorrection:null};
+  }
+  if(typeof applied!=='object'||Array.isArray(applied))throw Error('Invalid typed correction applied history');
+  const a=applied as Record<string,unknown>;
+  if(item.sourceConfirmed!==true||item.deliveryState!=='ACKNOWLEDGED'||item.sourceReviewState!=='APPROVED'||
+    a.paymentId!==item.sourcePaymentId||a.decisionMessageId!==item.caseId||a.sourceProject!=='v2'||
+    a.allocationIndex!==typedCorrection.allocationIndex||a.allocationId!==typedCorrection.allocationId||
+    a.assessmentYear!==typedCorrection.proposedAY||a.circle!==typedCorrection.proposedCircle||a.headCode!==typedCorrection.proposedHeadCode)
+    throw Error('Invalid typed correction applied history');
+  return {typedCorrection,sourceAppliedCorrection:{
+    paymentId:item.sourcePaymentId as string,decisionMessageId:item.caseId as string,sourceProject:'v2',
+    allocationIndex:typedCorrection.allocationIndex,allocationId:typedCorrection.allocationId,
+    assessmentYear:a.assessmentYear as string,circle:a.circle as string,headCode:a.headCode as string,
+  }};
+}
 export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCorrection[]> {
   if(!isSharedAuditMode() && !(await isVerifiedOfficeCmsPublisher()))return [];
   const db=await authenticatedClient();
@@ -370,12 +420,14 @@ export async function listOfficeInitiatedCorrections():Promise<OfficeInitiatedCo
        (typeof item.evidenceNote!=='string'&&!(item.evidenceNote===null&&item.typedCorrection&&typeof item.typedCorrection==='object'))||typeof item.createdAt!=='string'||
        typeof item.deliveryState!=='string'||typeof item.sourceConfirmed!=='boolean')
       throw Error('Invalid Office initiated correction history item');
+    const projection=readOfficeInitiationProjection(item);
     return {caseId:item.caseId as string,sourcePaymentId:item.sourcePaymentId as string,
       originalReference:item.originalReference, taxpayerTin:item.taxpayerTin,
       reason:item.reason,requestedOutcome:item.requestedOutcome,evidenceNote:item.evidenceNote,
       officerRole:String(item.officerRole??''),createdAt:item.createdAt,
       deliveryState:item.deliveryState,sourceConfirmed:item.sourceConfirmed,
       sourceReviewState:typeof item.sourceReviewState==='string'?item.sourceReviewState:null,
+      ...projection,
     } as OfficeInitiatedCorrection;
   });
 }
