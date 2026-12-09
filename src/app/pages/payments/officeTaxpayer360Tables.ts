@@ -1,6 +1,7 @@
 import type { ColDef, FilterDef, MobileCardMapping, TableRow } from '../modulePageUtils';
 import type { StoryNotice, StoryPayment } from './story1OfficeApi';
 import type { OfficeCorrectionInquiry, OfficeInitiatedCorrection } from './correctionReviewApi';
+import {officeInitiationStatus,officeInitiationChangeFields} from './officeInitiationHistory';
 import { formatLocalizedDateTime } from '../../utils/localeFormatting';
 import { getOfficePaymentItems, officeMoney, type OfficePaymentItem } from './officeTransactionDetails';
 import { demoTinFor, paymentServiceName, toStoryPaymentRow, verifiedGiftDetails } from './story1PaymentPresentation';
@@ -783,9 +784,7 @@ export function buildTaxpayer360CorrectionProjection(params: {
       ? formatLocalizedDateTime(item.createdAt, language, 'Asia/Dhaka')
       : tr('Not recorded', 'নথিভুক্ত নয়');
 
-    const statusStr = item.deliveryState === 'ACKNOWLEDGED'
-      ? tr('Awaiting taxpayer claim', 'করদাতার নিশ্চিতকরণের অপেক্ষায়')
-      : tr('Taxpayer SQL synchronization pending', 'Taxpayer SQL সিঙ্ক অপেক্ষমাণ');
+    const statusStr = officeInitiationStatus(item,language);
     statusOptions.add(statusStr);
     if (serviceCode) serviceOptions.add(serviceCode);
     for (const y of years) yearOptions.add(y);
@@ -812,7 +811,8 @@ export function buildTaxpayer360CorrectionProjection(params: {
       created_at: submittedAt,
       initiated_by_role: item.officerRole || '—',
       delivery_state: item.deliveryState,
-      pending_delivery: tr('Waiting for Taxpayer SQL confirmation', 'Taxpayer SQL নিশ্চিতকরণের অপেক্ষায়'),
+      pending_delivery: item.sourceAppliedCorrection?tr('Confirmed by Taxpayer SQL','Taxpayer SQL দ্বারা নিশ্চিত'):tr('Waiting for Taxpayer SQL confirmation', 'Taxpayer SQL নিশ্চিতকরণের অপেক্ষায়'),
+      ...officeInitiationChangeFields(item,language),
       assessment_year: years.join(', ') || '—',
       __filter_service: serviceCode,
       __filter_heads: headKeys.join('|'),

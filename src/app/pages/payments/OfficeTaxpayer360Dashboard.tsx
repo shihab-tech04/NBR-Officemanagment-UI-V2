@@ -186,7 +186,7 @@ export function OfficeTaxpayer360Dashboard({
   const totalCorrectionCount=cases===null?null:cases.length+unconfirmedInitiated.length;
   const pendingCorrectionCount=cases===null
     ?0
-    :cases.filter(c=>c.pendingDelivery||['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length+unconfirmedInitiated.length;
+    :cases.filter(c=>c.pendingDelivery||['PENDING_OFFICER','MAKER_ACKNOWLEDGED','REVIEWER_VERIFIED'].includes(c.reviewState)||c.reviewState.startsWith('PENDING')).length+unconfirmedInitiated.filter(item=>!item.sourceAppliedCorrection).length;
 
   const kpis=[
     {

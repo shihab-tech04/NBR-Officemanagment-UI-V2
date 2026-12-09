@@ -457,3 +457,39 @@ describe("Typed ordinary Office correction RPC contract & capabilities", async (
   });
 });
 
+
+describe('Office applied correction readback (existing typed SQL history)',()=>{
+ const caseId='80000000-0000-4000-8000-000000000081';
+ const paymentId='80000000-0000-4000-8000-000000000082';
+ const typedCorrection={allocationId:'alloc-1',allocationIndex:0,currentAY:'2025-26',proposedAY:'2024-2025',
+   currentCircle:'Circle-04',proposedCircle:'Circle-04',currentHeadCode:'1111101',proposedHeadCode:'1111101'};
+ const sourceAppliedCorrection={paymentId,decisionMessageId:caseId,sourceProject:'v2',allocationId:'alloc-1',allocationIndex:0,
+   assessmentYear:'2024-2025',circle:'Circle-04',headCode:'1111101'};
+ const row={caseId,sourcePaymentId:paymentId,originalReference:'SYN-REF-003',taxpayerTin:'111111111111',
+   reason:'Correct the assessment year',requestedOutcome:'Assessment year: 2024-2025',evidenceNote:null,
+   officerRole:'SUPER_ADMIN',createdAt:'2026-12-09T00:00:00Z',deliveryState:'ACKNOWLEDGED',
+   sourceConfirmed:true,sourceReviewState:'APPROVED',typedCorrection,sourceAppliedCorrection};
+ const load=(value:unknown)=>{setupClient([{data:{role:'SUPER_ADMIN',items:[value]},error:null}]);return listOfficeInitiatedCorrections();};
+ it('retains verified applied values, null evidence and exact source identity',async()=>{
+   await expect(load(row)).resolves.toMatchObject([{caseId,typedCorrection,sourceAppliedCorrection,evidenceNote:null}]);
+ });
+ it('does not claim application from a queued proposal',async()=>{
+   await expect(load({...row,sourceConfirmed:false,sourceReviewState:null,deliveryState:'QUEUED',sourceAppliedCorrection:null}))
+     .resolves.toMatchObject([{typedCorrection,sourceAppliedCorrection:null}]);
+ });
+ it.each([
+   {...row,sourceAppliedCorrection:null},
+   {...row,typedCorrection:null,evidenceNote:'Legacy evidence'},
+   {...row,sourceConfirmed:false},
+   {...row,deliveryState:'QUEUED'},
+   {...row,sourceReviewState:'PENDING_OFFICER'},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,paymentId:caseId}},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,decisionMessageId:paymentId}},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,sourceProject:'original'}},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,allocationId:'foreign'}},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,allocationIndex:1}},
+   {...row,sourceAppliedCorrection:{...sourceAppliedCorrection,assessmentYear:'2027-28'}},
+ ])('rejects unconfirmed, mismatched or incomplete readback',async(value)=>{
+   await expect(load(value)).rejects.toThrow();
+ });
+});

@@ -646,3 +646,28 @@ describe('Taxpayer 360 Phase 03: Reconciliation, Corrections & Notices / Cases',
     });
   });
 });
+
+describe('source-applied Office history projection',()=>{
+ it('keeps direct applied cases once, preserves recipient scope and does not label them pending',async()=>{
+   const {buildTaxpayer360CorrectionProjection}=await import('../officeTaxpayer360Tables');
+   const {visibleOfficeInitiations,officeInitiationStatus}=await import('../officeInitiationHistory');
+   const item:OfficeInitiatedCorrection={...makeInitiated()[0],officerRole:'SUPER_ADMIN',evidenceNote:null,
+     deliveryState:'ACKNOWLEDGED',sourceConfirmed:true,sourceReviewState:'APPROVED',
+     typedCorrection:{allocationId:'alloc-1',allocationIndex:0,currentAY:'2025-26',proposedAY:'2024-2025',
+       currentCircle:'Circle-01',proposedCircle:'Circle-01',currentHeadCode:'1110101',proposedHeadCode:'1110101'},
+     sourceAppliedCorrection:{allocationId:'alloc-1',allocationIndex:0,paymentId:PAY_COMBINED_ID,
+       decisionMessageId:INIT_UNCONFIRMED_ID,sourceProject:'v2',assessmentYear:'2024-2025',circle:'Circle-01',headCode:'1110101'}};
+   expect(visibleOfficeInitiations([item,item],new Set())).toEqual([item]);
+   expect(visibleOfficeInitiations([item],new Set([item.caseId]))).toEqual([]);
+   expect(officeInitiationStatus(item,'en')).toBe('Approved');
+   expect(officeInitiationStatus(item,'bn')).toBe('অনুমোদিত');
+   const input={taxpayerCorrectionRows:[],inquiries:[],officeInitiated:[item,item],payments:makePayments(),scope:{tin:TIN_A},language:'en' as const};
+   const scoped=buildTaxpayer360CorrectionProjection(input);
+   expect(scoped.rows).toHaveLength(1);
+   expect(scoped.rows[0]).toMatchObject({status:'Approved',pending_delivery:'Confirmed by Taxpayer SQL'});
+   expect(scoped.rows[0].old_value).toContain('2025-26');
+   expect(scoped.rows[0].applied_value).toContain('2024-2025');
+   expect(buildTaxpayer360CorrectionProjection({...input,scope:{tin:TIN_B}}).rows).toHaveLength(0);
+   expect(buildTaxpayer360CorrectionProjection({...input,language:'bn'}).rows[0].status).toBe('অনুমোদিত');
+ });
+});
