@@ -1,3 +1,4 @@
+import {recordedOfficeParentJurisdiction} from './recordedOfficeJurisdiction';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { FileEdit, FileText } from 'lucide-react';
 import { useTranslation } from 'react-i18next';
@@ -82,6 +83,16 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onRe
   const itemTotalCorrect = !scopeTin || (items.length>0 && Number.isSafeInteger(scopedMinor) &&
     Number.isSafeInteger(sourceAmountMinor) && scopedMinor===sourceAmountMinor);
   const receiptItems = itemTotalCorrect ? items : [];
+  // A scoped drawer must never display the parent payer's jurisdiction.
+  const jurisdiction=(key:'taxZone'|'taxRange'|'taxCircle')=>{
+    if(!source||source.service==='TRAVEL_TAX')return null;
+    if(receiptItems.length){
+      const values=receiptItems.map(item=>item[key]);
+      return values[0]&&values.every(v=>v===values[0])?values[0]:null;
+    }
+    if(scopeTin||source.details?.allocations?.length||source.details?.lines?.length)return null;
+    return recordedOfficeParentJurisdiction(source.details,key);
+  };
   const info: OfficeReceiptInfo = {
     reference: ref, date: display(row?.date), payer: display(row?.payer_name),
     taxpayer: display(row?.taxpayer_name), service: display(row?.payment_type),
@@ -119,8 +130,9 @@ export function OfficeTransactionDrawer({ row, source, scopeTin, scopeYear, onRe
     payment_transaction_id: source?.id ?? '—',
     payer_tin: '—',
     income_year: '—',
-    tax_zone: display(source?.details?.taxZone),
-    tax_circle: display(source?.details?.taxCircle),
+    tax_zone: display(jurisdiction('taxZone')),
+    tax_range: display(jurisdiction('taxRange')),
+    tax_circle: display(jurisdiction('taxCircle')),
     payment_lifecycle: source ? 'recorded' : '—',
     activity_history: source ? 'recorded' : '—',
     tax_treatment: label('Not verified','যাচাই হয়নি'),
