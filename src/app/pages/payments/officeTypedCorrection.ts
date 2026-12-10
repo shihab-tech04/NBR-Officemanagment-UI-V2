@@ -64,8 +64,9 @@ function recordedSingleRecipient(d:JsonRecord,s:JsonRecord):JsonRecord|null {
 
 export function recordedOfficeAllocationJurisdiction(raw:unknown,index:number|null,key:JurisdictionKey):string|null {
   const d=jsonRecord(raw);if(!d)return null;
-  const s=jsonRecord(d.receiptSnapshot??{});if(!s)return null;
-  const aa=d.allocations??[],ss=s.allocationItems??[],ll=d.lines??[],ii=s.items??[];
+  const s=jsonRecord(own(d,'receiptSnapshot')?d.receiptSnapshot:{});if(!s)return null;
+  const aa=own(d,'allocations')?d.allocations:[],ss=own(s,'allocationItems')?s.allocationItems:[],
+    ll=own(d,'lines')?d.lines:[],ii=own(s,'items')?s.items:[];
   if(!Array.isArray(aa)||!Array.isArray(ss)||!Array.isArray(ll)||!Array.isArray(ii))return null;
   const n=Math.max(aa.length,ss.length,ll.length,ii.length);
   if(own(d,'recipientIdentitySnapshot')||own(s,'recipientIdentitySnapshot')){
