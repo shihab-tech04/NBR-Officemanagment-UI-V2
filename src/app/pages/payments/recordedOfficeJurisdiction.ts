@@ -99,3 +99,25 @@ export function recordedOfficeParentJurisdiction(raw:unknown,key:JurisdictionKey
   const values=Array.from({length:Math.max(1,n)},(_,i)=>recordedOfficeAllocationJurisdiction(d,i,key));
   return values.every(x=>x!==null&&x===values[0])?values[0]:null;
 }
+
+/** Preserve the existing parent-recorded self-payment analytics for a
+ * historical same-taxpayer, multi-head payment with no allocation contract.
+ * Never use that context for an individual correction or another recipient.
+ */
+export function recordedOfficeItemJurisdiction(raw:unknown,index:number,key:JurisdictionKey):string|null {
+  const direct=recordedOfficeAllocationJurisdiction(raw,index,key);
+  if(direct!==null)return direct;
+  const d=jsonRecord(raw),s=jsonRecord(d?.receiptSnapshot??{});
+  if(!d||!s||own(d,'recipientIdentitySnapshot')||own(s,'recipientIdentitySnapshot')||
+     own(d,'allocations')||own(s,'allocationItems')||d.payerMode!=='SELF'||
+     s.isRepresentativePayment===true||!Array.isArray(d.lines)||d.lines.length<2||
+     index<0||index>=d.lines.length||typeof d.taxpayerTin!=='string'||!TIN_PATTERN.test(d.taxpayerTin)||
+     d.payerTin!==d.taxpayerTin||(own(s,'taxpayerTin')&&s.taxpayerTin!==d.taxpayerTin))return null;
+  if(d.lines.some(v=>{const x=jsonRecord(v);return !x||own(x,'beneficiary')||
+     own(x,'taxpayerTin')&&x.taxpayerTin!==d.taxpayerTin;}))return null;
+  if(s.items!==undefined&&(!Array.isArray(s.items)||s.items.length!==d.lines.length||s.items.some(v=>{
+    const x=jsonRecord(v);return !x||own(x,'beneficiary')||own(x,'taxpayerTin')&&x.taxpayerTin!==d.taxpayerTin;
+  })))return null;
+  const p=recordedText(d[key]),q=recordedText(s[key]);
+  return p&&q&&p!==q?null:p??q;
+}
