@@ -14,6 +14,7 @@ import {
   computeTypedCorrectionFingerprint,
   extractEligibleCorrectionPayments,
   extractPaymentAllocations,
+  recordedOfficeAllocationJurisdiction,
   resolveSelectedCorrectionContext,
   utf8ByteLength,
   validateTypedCorrectionForm,
@@ -345,5 +346,54 @@ describe('Office typed correction validation, payload map, and idempotency', () 
     const { idempotencyKey: _k3, ...m3 } = pChanged;
     expect(computeTypedCorrectionFingerprint(m1)).toBe(computeTypedCorrectionFingerprint(m2));
     expect(computeTypedCorrectionFingerprint(m1)).not.toBe(computeTypedCorrectionFingerprint(m3));
+  });
+});
+
+describe('recorded Office correction jurisdiction contract',()=>{
+  const single={version:1 as const,taxpayerTin:'222222222222',taxpayerName:'Recipient',
+    jurisdictionSource:'DEMO_FIXTURE' as const,taxZone:'Taxes Zone 2',taxRange:'Range-2',taxCircle:'circle-2'};
+  function details(){
+    const d={taxpayerTin:single.taxpayerTin,taxpayerName:single.taxpayerName,taxZone:single.taxZone,
+      taxRange:single.taxRange,taxCircle:single.taxCircle,recipientIdentitySnapshot:{...single}};
+    return {...d,payerMode:'OTHER',payerTin:'111111111111',lines:[{headId:1,amountMinor:100}],
+      receiptSnapshot:{...structuredClone(d),paymentCategory:'TAX_WITH_RETURN',items:[{headId:1}]}};
+  }
+  it('does not inherit a parent Circle from another taxpayer',()=>{
+    const payment=structuredClone(PAYMENT_MULTI);
+    const result=extractPaymentAllocations(payment,'en');
+    expect(result.allocations.map(a=>a.circle)).toEqual([null,null]);
+  });
+  it('uses each explicit Circle and a matching receipt-only Range',()=>{
+    const payment=structuredClone(PAYMENT_MULTI);
+    const allocations=payment.details!.allocations!;
+    Object.assign(allocations[0],{allocationId:'first',taxCircle:'Circle A'});
+    Object.assign(allocations[1],{allocationId:'second',taxCircle:'Circle B'});
+    payment.details!.receiptSnapshot={allocationItems:allocations.map((a,i)=>({
+      allocationId:a.allocationId,taxpayerTin:a.taxpayerTin,taxRange:'Range '+(i+1),
+    }))};
+    expect(extractPaymentAllocations(payment,'en').allocations.map(a=>a.circle)).toEqual(['Circle A','Circle B']);
+    expect(recordedOfficeAllocationJurisdiction(payment.details,1,'taxRange')).toBe('Range 2');
+    payment.details!.receiptSnapshot!.allocationItems![1].taxCircle='Sibling Circle';
+    expect(extractPaymentAllocations(payment,'en').allocations.map(a=>a.circle)).toEqual(['Circle A',null]);
+    payment.details!.receiptSnapshot!.allocationItems![1].allocationId='first';
+    expect(recordedOfficeAllocationJurisdiction(payment.details,1,'taxRange')).toBeNull();
+  });
+  it('preserves the new on-behalf recipient snapshot and rejects mismatches',()=>{
+    const d=details();
+    expect(recordedOfficeAllocationJurisdiction(d,0,'taxCircle')).toBe('circle-2');
+    expect(recordedOfficeAllocationJurisdiction(d,0,'taxRange')).toBe('Range-2');
+    expect(recordedOfficeAllocationJurisdiction(d,1,'taxCircle')).toBeNull();
+    d.receiptSnapshot.taxCircle='circle-1';
+    expect(recordedOfficeAllocationJurisdiction(d,0,'taxCircle')).toBeNull();
+  });
+  it('does not use a historical on-behalf parent Circle or invent missing identity',()=>{
+    expect(recordedOfficeAllocationJurisdiction({taxpayerTin:'222222222222',payerTin:'111111111111',taxCircle:'Circle A'},0,'taxCircle')).toBeNull();
+    expect(recordedOfficeAllocationJurisdiction({taxCircle:'Circle A'},null,'taxCircle')).toBeNull();
+    expect(recordedOfficeAllocationJurisdiction(PAYMENT_SINGLE.details,0,'taxCircle')).toBe('Circle-04 (Dhaka)');
+  });
+  it('explicitly unavailable or conflicting recorded values fail closed',()=>{
+    const a={taxpayerTin:'222222222222',allocationId:'a',jurisdictionSource:'UNAVAILABLE',taxCircle:'Circle A'};
+    expect(recordedOfficeAllocationJurisdiction({allocations:[a],taxpayerTin:a.taxpayerTin,taxCircle:'Circle A'},0,'taxCircle')).toBeNull();
+    expect(recordedOfficeAllocationJurisdiction({taxpayerTin:a.taxpayerTin,taxCircle:'Circle A',receiptSnapshot:{taxpayerTin:a.taxpayerTin,taxCircle:'Circle B'}},0,'taxCircle')).toBeNull();
   });
 });
