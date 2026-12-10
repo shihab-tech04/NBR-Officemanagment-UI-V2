@@ -1,5 +1,6 @@
 import type { StoryPayment } from './story1OfficeApi';
 import { demoTinFor, paymentServiceName, verifiedGiftDetails } from './story1PaymentPresentation';
+import {recordedOfficeItemJurisdiction} from './recordedOfficeJurisdiction';
 
 export type OfficePaymentItem = {
   taxpayer: string;
@@ -9,6 +10,9 @@ export type OfficePaymentItem = {
   amountMinor: number;
   authorization?: string;
   economicCode?: string;
+  taxZone?:string;
+  taxRange?:string;
+  taxCircle?:string;
 };
 
 /** Presentation only; never combine unknown TINs by name or alter source rows. */
@@ -103,6 +107,13 @@ export function parseOfficeMoneyMinor(value: unknown): number | null {
 
 /** Present only allocations that reconcile to the source transaction.
  * Do not guess a taxpayer, tax head, or amount from an incomplete record. */
+function paymentItemJurisdiction(details:NonNullable<StoryPayment['details']>,index:number){
+  const values={taxZone:recordedOfficeItemJurisdiction(details,index,'taxZone'),
+    taxRange:recordedOfficeItemJurisdiction(details,index,'taxRange'),
+    taxCircle:recordedOfficeItemJurisdiction(details,index,'taxCircle')};
+  return {...(values.taxZone?{taxZone:values.taxZone}:{}),...(values.taxRange?{taxRange:values.taxRange}:{}),
+    ...(values.taxCircle?{taxCircle:values.taxCircle}:{})};
+}
 export type OfficePaymentScope={taxpayerTin:string;assessmentYear?:string};
 export function getOfficePaymentItems(payment: StoryPayment | null, scope?: OfficePaymentScope): OfficePaymentItem[] {
   if (!payment || !validAmount(payment.amountMinor)) return [];
@@ -111,7 +122,8 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
   if(payment.service==='GIFT_TAX'){
     const gift=verifiedGiftDetails(payment);
     if(!gift||(scope&&(scope.taxpayerTin!==gift.donor.tin||(scope.assessmentYear&&scope.assessmentYear!=='all'&&scope.assessmentYear!==details.assessmentYear))))return [];
-    return [{taxpayer:gift.donor.name,taxpayerTin:gift.donor.tin,service:'Gift Tax',assessmentYear:details.assessmentYear!,amountMinor:payment.amountMinor}];
+    const jurisdiction=paymentItemJurisdiction(details,0);
+    return [{taxpayer:gift.donor.name,taxpayerTin:gift.donor.tin,service:'Gift Tax',assessmentYear:details.assessmentYear!,amountMinor:payment.amountMinor,...jurisdiction}];
   }
   const lines = Array.isArray(details.lines) ? details.lines : [];
   const explicit = Array.isArray(details.allocations) ? details.allocations : [];
@@ -285,6 +297,10 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
     if (!Number.isSafeInteger(total)) return [];
   }
   if(total !== payment.amountMinor)return [];
+  // Attach jurisdiction before taxpayer scoping so the source position remains
+  // authoritative. Passport-only travel must never inherit TIN jurisdiction.
+  if(payment.service!=='TRAVEL_TAX')items=items.map((item,index)=>item.taxpayerTin?
+    {...item,...paymentItemJurisdiction(details,index)}:item);
   if(!scope)return items;
   // Passenger names alone cannot grant account-level visibility.
   if(passengers?.length)return [];
