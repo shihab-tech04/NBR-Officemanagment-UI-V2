@@ -1,3 +1,4 @@
+import {recordedOfficeParentJurisdiction} from './recordedOfficeJurisdiction';
 import type {StoryPayment} from './story1OfficeApi';
 import type {OfficeCorrectionQueue,OfficeCorrectionInquiry} from './correctionReviewApi';
 import {partitionOfficeCorrectionCases} from './officeCorrectionCaseCategories';
@@ -8,7 +9,7 @@ import {paymentServiceName,toStoryPaymentRow} from './story1PaymentPresentation'
 export type OverviewFilters={year:string;zone:string;circle:string;service:string;head:string;from:string;to:string};
 export const emptyOverviewFilters:OverviewFilters={year:'',zone:'',circle:'',service:'',head:'',from:'',to:''};
 export const NOT_RECORDED='__not_recorded__';
-export type OverviewLine={parent:StoryPayment;index:number;head:string;headKey:string;headCode?:string;headBn?:string;year:string;recipient:string;tin:string;amountMinor:number|null;allocation:boolean};
+export type OverviewLine={parent:StoryPayment;index:number;head:string;headKey:string;headCode?:string;headBn?:string;year:string;recipient:string;tin:string;amountMinor:number|null;allocation:boolean;zone:string;range:string;circle:string};
 export type OverviewGroup={key:string;count:number;amountMinor:number|null};
 const validTin=(v:unknown):v is string=>typeof v==='string'&&/^\d{12,13}$/.test(v);
 export const maskOverviewTin=(tin:string)=>validTin(tin)?tin.slice(0,3)+'*'.repeat(tin.length-6)+tin.slice(-3):'';
@@ -67,7 +68,8 @@ export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
         result.push({parent:p,index,...headIdentity(p,item,index,items.length),
           year:normOverviewYear(p.service==='TRAVEL_TAX'?d.assessmentYear:item.assessmentYear),
           recipient:safeOverviewName(item.taxpayer),tin:validTin(item.taxpayerTin)?item.taxpayerTin:'',
-          amountMinor:money(p,item.amountMinor),allocation:true});
+          amountMinor:money(p,item.amountMinor),allocation:true,
+          zone:item.taxZone??'',range:item.taxRange??'',circle:item.taxCircle??''});
       }
     }else{
       // Retain legacy parents without inventing allocation lines, heads or identities.
@@ -76,15 +78,18 @@ export function overviewLines(payments:readonly StoryPayment[]):OverviewLine[]{
       const row=toStoryPaymentRow(p);
       result.push({parent:p,index:0,head:NOT_RECORDED,headKey:NOT_RECORDED,year:normOverviewYear(d.assessmentYear),
         recipient:safeOverviewName(row.taxpayer_name),tin:!hasItems&&validTin(d.taxpayerTin)?d.taxpayerTin:'',
-        amountMinor:hasItems?null:money(p,p.amountMinor),allocation:false});
+        amountMinor:hasItems?null:money(p,p.amountMinor),allocation:false,
+        zone:!hasItems&&p.service!=='TRAVEL_TAX'?recordedOfficeParentJurisdiction(d,'taxZone')??'':'',
+        range:!hasItems&&p.service!=='TRAVEL_TAX'?recordedOfficeParentJurisdiction(d,'taxRange')??'':'',
+        circle:!hasItems&&p.service!=='TRAVEL_TAX'?recordedOfficeParentJurisdiction(d,'taxCircle')??'':''});
     }
   }
   return result.sort((a,b)=>(Date.parse(b.parent.createdAt)||0)-(Date.parse(a.parent.createdAt)||0)||a.parent.id.localeCompare(b.parent.id)||a.index-b.index);
 }
 export function filterOverviewLines(lines:readonly OverviewLine[],f:OverviewFilters):OverviewLine[]{
   return lines.filter(l=>{
-    const p=l.parent,d=p.details,date=overviewDate(p.createdAt);
-    return (!f.year||l.year===f.year)&&(!f.zone||text(d?.taxZone)===f.zone)&&(!f.circle||text(d?.taxCircle)===f.circle)&&
+    const p=l.parent,date=overviewDate(p.createdAt);
+    return (!f.year||l.year===f.year)&&(!f.zone||l.zone===f.zone)&&(!f.circle||l.circle===f.circle)&&
       (!f.service||recordedService(p)===f.service)&&(!f.head||l.headKey===f.head)&&
       (!f.from||Boolean(date)&&date>=f.from)&&(!f.to||Boolean(date)&&date<=f.to);
   });
