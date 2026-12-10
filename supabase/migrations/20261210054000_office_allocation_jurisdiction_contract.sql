@@ -1,12 +1,60 @@
 -- Paired Office half of the recorded allocation jurisdiction contract.
 -- Retain mirrored source payloads, permissions, decisions, and audit history.
 BEGIN;
+-- Validate the immutable single-recipient snapshot's shape and correspondence.
+-- Do not consult the current profile when reading a historical payment.
+CREATE FUNCTION payment_sync.recorded_single_recipient_identity(p_details jsonb)
+RETURNS jsonb LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path='' AS $single$
+DECLARE s jsonb; r jsonb; k text; v jsonb;
+BEGIN
+ IF jsonb_typeof(p_details) IS DISTINCT FROM 'object' THEN RETURN NULL; END IF;
+ s:=p_details->'receiptSnapshot'; r:=p_details->'recipientIdentitySnapshot';
+ IF jsonb_typeof(s) IS DISTINCT FROM 'object' OR jsonb_typeof(r) IS DISTINCT FROM 'object'
+ OR s->'recipientIdentitySnapshot' IS DISTINCT FROM r
+ OR r->'version' IS DISTINCT FROM '1'::jsonb
+ OR jsonb_typeof(r->'taxpayerTin') IS DISTINCT FROM 'string'
+ OR coalesce(r->>'taxpayerTin','') !~ '^[0-9]{12,13}$'
+ OR jsonb_typeof(r->'taxpayerName') IS DISTINCT FROM 'string'
+ OR length(coalesce(r->>'taxpayerName','')) NOT BETWEEN 1 AND 256
+ OR btrim(r->>'taxpayerName')<>r->>'taxpayerName'
+ OR coalesce(r->>'jurisdictionSource','') NOT IN ('DEMO_FIXTURE','UNAVAILABLE')
+ OR r - ARRAY['version','taxpayerTin','taxpayerName','jurisdictionSource','taxZone','taxRange','taxCircle'] <> '{}'::jsonb
+ OR p_details ?| ARRAY['allocations','jurisdictionContractVersion']
+ OR p_details->>'combinedPayment'='true' OR s ? 'allocationItems'
+ OR coalesce(s->>'paymentCategory','') IN ('','TRAVEL_TAX')
+ OR jsonb_typeof(p_details->'lines') IS DISTINCT FROM 'array'
+ OR jsonb_typeof(s->'items') IS DISTINCT FROM 'array'
+ THEN RETURN NULL; END IF;
+ IF jsonb_array_length(p_details->'lines')<1 OR jsonb_array_length(s->'items')<1 THEN RETURN NULL; END IF;
+ FOREACH k IN ARRAY ARRAY['taxpayerTin','taxpayerName'] LOOP
+  IF p_details->k IS DISTINCT FROM r->k OR s->k IS DISTINCT FROM r->k THEN RETURN NULL; END IF;
+ END LOOP;
+ FOREACH k IN ARRAY ARRAY['taxZone','taxCircle','taxRange'] LOOP
+  IF r->>'jurisdictionSource'='UNAVAILABLE' THEN
+   IF r ? k THEN RETURN NULL; END IF;
+   v:=CASE WHEN k='taxRange' THEN NULL ELSE to_jsonb('—'::text) END;
+  ELSE
+   IF jsonb_typeof(r->k) IS DISTINCT FROM 'string' OR length(coalesce(r->>k,'')) NOT BETWEEN 1 AND 256
+    OR r->>k='—' OR btrim(r->>k)<>r->>k OR position(',' in r->>k)>0 THEN RETURN NULL; END IF;
+   v:=r->k;
+  END IF;
+  IF p_details->k IS DISTINCT FROM v OR s->k IS DISTINCT FROM v THEN RETURN NULL; END IF;
+ END LOOP;
+ IF EXISTS(SELECT 1 FROM jsonb_array_elements(p_details->'lines') x
+    WHERE jsonb_typeof(x) IS DISTINCT FROM 'object'
+    OR (x ? 'taxpayerTin' AND x->'taxpayerTin' IS DISTINCT FROM r->'taxpayerTin'))
+ THEN RETURN NULL; END IF;
+ RETURN r;
+END;
+$single$;
+REVOKE ALL ON FUNCTION payment_sync.recorded_single_recipient_identity(jsonb) FROM PUBLIC,anon,authenticated,service_role;
+
 CREATE FUNCTION payment_sync.recorded_allocation_jurisdiction(p_details jsonb,p_index integer,p_key text)
 RETURNS text LANGUAGE plpgsql IMMUTABLE SECURITY INVOKER SET search_path='' AS $jurisdiction$
 DECLARE
  s jsonb; aa jsonb; ss jsonb; ll jsonb; ii jsonb;
  a jsonb; sa jsonb; n integer; aid text; tin text;
- av text; sv text; pv text; dv text; pt text; dt text;
+ av text; sv text; pv text; dv text; pt text; dt text; single_recipient jsonb;
 BEGIN
  IF jsonb_typeof(p_details) IS DISTINCT FROM 'object' OR
     p_key NOT IN ('taxZone','taxRange','taxCircle') THEN RETURN ''; END IF;
@@ -19,6 +67,11 @@ BEGIN
  IF jsonb_typeof(aa)<>'array' OR jsonb_typeof(ss)<>'array'
     OR jsonb_typeof(ll)<>'array' OR jsonb_typeof(ii)<>'array' THEN RETURN ''; END IF;
  n:=greatest(jsonb_array_length(aa),jsonb_array_length(ss),jsonb_array_length(ll),jsonb_array_length(ii));
+ IF p_details ? 'recipientIdentitySnapshot' OR s ? 'recipientIdentitySnapshot' THEN
+  single_recipient:=payment_sync.recorded_single_recipient_identity(p_details);
+  IF single_recipient IS NULL OR (p_index IS NOT NULL AND (p_index<0 OR p_index>=n)) THEN RETURN ''; END IF;
+  RETURN coalesce(single_recipient->>p_key,'');
+ END IF;
  IF jsonb_array_length(aa)>0 THEN
   IF p_index IS NULL OR p_index<0 OR p_index>=jsonb_array_length(aa) THEN RETURN ''; END IF;
   a:=aa->p_index;
@@ -126,4 +179,28 @@ BEGIN
  THEN RAISE EXCEPTION 'ALLOCATION_JURISDICTION_CONTRACT_FAILED'; END IF;
 END;
 $verify$;
+DO $single_verify$
+DECLARE r jsonb:='{"version":1,"taxpayerTin":"222222222222","taxpayerName":"User 2","jurisdictionSource":"DEMO_FIXTURE","taxZone":"Taxes Zone 2","taxRange":"Range-2","taxCircle":"circle-2"}';
+ d jsonb; s jsonb; bad jsonb;
+BEGIN
+ s:=(r - ARRAY['version','jurisdictionSource'])||jsonb_build_object('recipientIdentitySnapshot',r,
+  'paymentCategory','ADVANCE_TAX','items','[{}]'::jsonb);
+ d:=(r - ARRAY['version','jurisdictionSource'])||jsonb_build_object('recipientIdentitySnapshot',r,
+  'receiptSnapshot',s,'payerTin','111111111111','payerMode','OTHER','lines','[{"beneficiary":"SAVED_TIN:222222222222"}]'::jsonb);
+ IF payment_sync.recorded_single_recipient_identity(d) IS DISTINCT FROM r
+ OR payment_sync.recorded_allocation_jurisdiction(d,0,'taxCircle')<>'circle-2'
+ OR payment_sync.recorded_allocation_jurisdiction(d,0,'taxRange')<>'Range-2'
+ OR payment_sync.recorded_allocation_jurisdiction(d,1,'taxCircle')<>''
+ OR payment_sync.recorded_single_recipient_identity(d#-'{receiptSnapshot,taxRange}') IS NOT NULL
+ OR payment_sync.recorded_single_recipient_identity(jsonb_set(d,'{taxpayerTin}','"111111111111"')) IS NOT NULL
+ OR payment_sync.recorded_single_recipient_identity(d||'{"allocations":[]}'::jsonb) IS NOT NULL
+ OR payment_sync.recorded_single_recipient_identity(jsonb_set(d,'{lines,0,taxpayerTin}','"111111111111"')) IS NOT NULL
+ OR payment_sync.recorded_allocation_jurisdiction(d#-'{receiptSnapshot,recipientIdentitySnapshot}',0,'taxCircle')<>''
+ OR has_function_privilege('anon','payment_sync.recorded_single_recipient_identity(jsonb)','EXECUTE')
+ OR has_function_privilege('authenticated','payment_sync.recorded_single_recipient_identity(jsonb)','EXECUTE')
+ OR has_function_privilege('service_role','payment_sync.recorded_single_recipient_identity(jsonb)','EXECUTE')
+ THEN RAISE EXCEPTION 'SINGLE_RECIPIENT_SNAPSHOT_CONTRACT_FAILED'; END IF;
+END;
+$single_verify$;
+
 COMMIT;
