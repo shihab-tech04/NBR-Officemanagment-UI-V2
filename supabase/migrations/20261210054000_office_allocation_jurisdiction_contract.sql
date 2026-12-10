@@ -118,6 +118,8 @@ BEGIN
  OR payment_sync.recorded_allocation_jurisdiction('{"payerTin":"111111111111","taxCircle":"P","allocations":[{"allocationId":"a","taxpayerTin":"222222222222"}]}',0,'taxCircle')<>''
  OR payment_sync.recorded_allocation_jurisdiction('{"taxpayerTin":"111111111111","taxCircle":"P","allocations":[{"allocationId":"a","taxpayerTin":"111111111111"}]}',0,'taxCircle')<>'P'
  OR payment_sync.recorded_allocation_jurisdiction('{"taxpayerTin":"111111111111","taxCircle":"P","allocations":[{"allocationId":"a","taxpayerTin":"111111111111","jurisdictionSource":"UNAVAILABLE"}]}',0,'taxCircle')<>''
+ OR payment_sync.recorded_allocation_jurisdiction('{"taxpayerTin":"111111111111","payerTin":"222222222222","taxCircle":"Parent","allocations":[{"allocationId":"a","taxpayerTin":"111111111111"}]}',0,'taxCircle')<>''
+ OR payment_sync.recorded_allocation_jurisdiction('{"taxpayerTin":"111111111111","payerMode":"OTHER","taxCircle":"Parent","allocations":[{"allocationId":"a","taxpayerTin":"111111111111"}]}',0,'taxCircle')<>''
  OR has_function_privilege('anon','payment_sync.recorded_allocation_jurisdiction(jsonb,integer,text)','EXECUTE')
  OR has_function_privilege('authenticated','payment_sync.recorded_allocation_jurisdiction(jsonb,integer,text)','EXECUTE')
  OR has_function_privilege('service_role','payment_sync.recorded_allocation_jurisdiction(jsonb,integer,text)','EXECUTE')
