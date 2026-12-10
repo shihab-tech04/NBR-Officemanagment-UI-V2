@@ -116,3 +116,17 @@ describe('Overview correction queue scope',()=>{
    }
  });
 });
+
+it('filters combined recipients by their own recorded jurisdiction and amount, not parent payer',()=>{
+ const payment:StoryPayment={...p,details:{...p.details,taxZone:'Parent Zone',taxCircle:'Parent Circle',
+   allocations:[
+     {allocationId:'a',taxpayerTin:'111111111111',taxpayerName:'First',headId:1,assessmentYear:'2026-27',amountMinor:1000,taxZone:'Zone A',taxRange:'Range A',taxCircle:'Circle A'},
+     {allocationId:'b',taxpayerTin:'222222222222',taxpayerName:'Second',headId:2,assessmentYear:'2026-27',amountMinor:2000,taxZone:'Zone B',taxRange:'Range B',taxCircle:'Circle B'},
+   ],lines:[{headId:1,headNameEn:'First head',amountMinor:1000},{headId:2,headNameEn:'Second head',amountMinor:2000}]}};
+ const lines=overviewLines([payment]);
+ expect(lines.map(l=>[l.zone,l.range,l.circle])).toEqual([['Zone A','Range A','Circle A'],['Zone B','Range B','Circle B']]);
+ expect(sumOverview(filterOverviewLines(lines,{...emptyOverviewFilters,zone:'Zone B',circle:'Circle B'}))).toBe(2000);
+ expect(filterOverviewLines(lines,{...emptyOverviewFilters,circle:'Parent Circle'})).toEqual([]);
+ delete payment.details!.allocations![1].taxCircle;
+ expect(overviewLines([payment])[1].circle).toBe('');
+});
