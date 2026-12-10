@@ -22,7 +22,7 @@ VALUES('90000000-0000-4000-8000-000000000003','90000000-0000-4000-8000-000000000
  '{"origin":"TAXPAY_UI","details":{"receiptReference":"SYN-DIRECT-003","taxpayerTin":"111111111111"}}','SIMULATED_SUCCESS',now());
 INSERT INTO demo_payment.story_payments(id,session_id,service_code,amount_minor,data,status,created_at)
 VALUES('90000000-0000-4000-8000-000000000004','90000000-0000-4000-8000-000000000014','OTHER_TAX_PAYMENT',1800,
- '{"origin":"TAXPAY_UI","details":{"receiptReference":"SYN-TYPED-004","taxpayerTin":"111111111111","taxCircle":"Circle A","allocations":[{"taxpayerTin":"111111111111","allocationId":"line-1","assessmentYear":"2025-2026"},{"taxpayerTin":"222222222222","allocationId":"line-2","assessmentYear":"2025-2026"}],"receiptSnapshot":{"allocationItems":[{"allocationId":"line-1","economicCode":"HEAD-A"},{"allocationId":"line-2","economicCode":"HEAD-B"}]}}}','SIMULATED_SUCCESS',now());
+ '{"origin":"TAXPAY_UI","details":{"receiptReference":"SYN-TYPED-004","taxpayerTin":"111111111111","taxCircle":"Circle A","allocations":[{"taxpayerTin":"111111111111","allocationId":"line-1","assessmentYear":"2025-2026","taxZone":"Zone A","taxRange":"Range A","taxCircle":"Circle A"},{"taxpayerTin":"222222222222","allocationId":"line-2","assessmentYear":"2025-2026","taxZone":"Zone B","taxRange":"Range B","taxCircle":"Circle B"}],"receiptSnapshot":{"allocationItems":[{"allocationId":"line-1","economicCode":"HEAD-A"},{"allocationId":"line-2","economicCode":"HEAD-B"}]}}}','SIMULATED_SUCCESS',now());
 CREATE TEMP TABLE immutable_direct_payment AS SELECT * FROM demo_payment.story_payments;
 SET LOCAL ROLE authenticated;
 SELECT set_config('request.jwt.claim.sub','80000000-0000-4000-8000-000000000011',true);
@@ -87,6 +87,7 @@ BEGIN
    (v||'{"allocationId":"wrong"}'::jsonb,'INVALID_OFFICE_CORRECTION_ALLOCATION'),
    (v||'{"allocationIndex":1,"allocationId":"line-2"}'::jsonb,'OFFICE_CORRECTION_RECIPIENT_MISMATCH'),
    (v||'{"currentAY":"2024-2025"}'::jsonb,'OFFICE_CORRECTION_STALE_VALUES'),
+   (v||'{"currentCircle":"Circle B"}'::jsonb,'OFFICE_CORRECTION_STALE_VALUES'),
    (v||'{"amount":0}'::jsonb,'INVALID_OFFICE_TYPED_CORRECTION'),
    (v||'{"proposedAY":"2025-26","proposedCircle":"Circle A","proposedHeadCode":"HEAD-A"}'::jsonb,'CORRECTION_NO_CHANGE')
  ) bad(input,error) LOOP

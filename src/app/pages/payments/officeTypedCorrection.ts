@@ -1,3 +1,5 @@
+import {recordedOfficeAllocationJurisdiction} from './recordedOfficeJurisdiction';
+export {recordedOfficeAllocationJurisdiction} from './recordedOfficeJurisdiction';
 import type { StoryPayment } from './story1OfficeApi';
 import {
   CORRECTION_ASSESSMENT_YEARS,
@@ -290,7 +292,7 @@ export function extractPaymentAllocations(
   const snapAllocations = Array.isArray(d.receiptSnapshot?.allocationItems)
     ? d.receiptSnapshot.allocationItems
     : [];
-  const parentCircle = cleanString(d.taxCircle) || null;
+  const circleFor=(index:number|null)=>recordedOfficeAllocationJurisdiction(d,index,'taxCircle');
   const scopeSet = scope ? new Set(scope.tins.filter(t => TIN_PATTERN.test(t))) : null;
 
   const filterByScope = (targets: PaymentAllocationTarget[]): PaymentAllocationResolution => {
@@ -333,7 +335,7 @@ export function extractPaymentAllocations(
       taxpayerTin: gift.donor.tin,
       taxpayerName: gift.donor.name,
       assessmentYear: ay,
-      circle: parentCircle,
+      circle: circleFor(0),
       paymentHeadId: null,
       paymentHeadCode: headCode,
       paymentHeadName: localizedServiceName('GIFT_TAX', language),
@@ -526,7 +528,7 @@ export function extractPaymentAllocations(
       });
 
       const ay = cleanString(alloc.assessmentYear) || cleanString(d.assessmentYear) || null;
-      const circle = cleanString(alloc.taxCircle) || parentCircle;
+      const circle = circleFor(index);
       const name = cleanString(alloc.taxpayerName) || null;
       const serviceCode = cleanString(alloc.serviceCode) || payment.service;
 
@@ -608,7 +610,7 @@ export function extractPaymentAllocations(
         headId,
         language,
       });
-      const lineCircle = cleanString((line as { taxCircle?: unknown }).taxCircle) || parentCircle;
+      const lineCircle = circleFor(index);
       const serviceCode = cleanString(line.category) || payment.service;
       targets.push({
         key: `idx:${index}`,
@@ -691,7 +693,7 @@ export function extractPaymentAllocations(
         taxpayerTin: parentTin,
         taxpayerName: parentName,
         assessmentYear: ay,
-        circle: parentCircle,
+        circle: circleFor(index),
         paymentHeadId: headId,
         paymentHeadCode: resolvedCode,
         paymentHeadName: rawName || catalogueMatch?.nameEn || null,
@@ -741,7 +743,7 @@ export function extractPaymentAllocations(
     taxpayerTin: parentTin,
     taxpayerName: parentName,
     assessmentYear: parentAy,
-    circle: parentCircle,
+    circle: circleFor(null),
     paymentHeadId: null,
     paymentHeadCode: parentCode,
     paymentHeadName: null,

@@ -1,3 +1,4 @@
+import {recordedOfficeParentJurisdiction} from './recordedOfficeJurisdiction';
 import type { StoryPayment } from './story1OfficeApi';
 import { getOfficePaymentItems, officeMoney } from './officeTransactionDetails';
 import { paymentServiceName } from './story1PaymentPresentation';
@@ -16,23 +17,28 @@ export function projectMirroredTaxLedgerRows(records:readonly StoryPayment[]):Ta
     const d=payment.details;
     const date=Number.isFinite(Date.parse(payment.createdAt))
       ?new Date(payment.createdAt).toISOString().slice(0,10):'—';
+    const hasUnresolvedAllocations=Boolean(d?.allocations?.length||d?.receiptSnapshot?.allocationItems?.length||
+      d?.lines?.some(line=>typeof line?.beneficiary==='string'));
     const sourceRows=items.length
       ?items.map((item,index)=>({
         id:payment.id+':'+index,
         name:item.taxpayer,
-        tin:((item.taxpayer.match(/(?:^|\s)(\d{12,13})(?:\s|$)/)||[])[1]||
-          (items.length===1&&/^\d{12,13}$/.test(d?.taxpayerTin||'')?d!.taxpayerTin!:'—')),
+        tin:typeof item.taxpayerTin==='string'&&/^\d{12,13}$/.test(item.taxpayerTin)?item.taxpayerTin:'—',
         particulars:item.service+(item.economicCode?' · '+item.economicCode:''),
         ay:assessmentYear(item.assessmentYear),
         amount:money(item.amountMinor),
-        economic_code:item.economicCode||'—'
+        economic_code:item.economicCode||'—',
+        tax_zone:text(item.taxZone),tax_range:text(item.taxRange),tax_circle:text(item.taxCircle)
       }))
       :[{
         id:payment.id, name:text(d?.taxpayerName),
-        tin:/^\d{12,13}$/.test(d?.taxpayerTin||'')?d!.taxpayerTin!:'—',
+        tin:!hasUnresolvedAllocations&&/^\d{12,13}$/.test(d?.taxpayerTin||'')?d!.taxpayerTin!:'—',
         particulars:paymentServiceName[payment.service]||payment.service,
         ay:text(d?.assessmentYear),amount:money(payment.amountMinor),
-        economic_code:'—'
+        economic_code:'—',
+        tax_zone:hasUnresolvedAllocations||payment.service==='TRAVEL_TAX'?'—':text(recordedOfficeParentJurisdiction(d,'taxZone')),
+        tax_range:hasUnresolvedAllocations||payment.service==='TRAVEL_TAX'?'—':text(recordedOfficeParentJurisdiction(d,'taxRange')),
+        tax_circle:hasUnresolvedAllocations||payment.service==='TRAVEL_TAX'?'—':text(recordedOfficeParentJurisdiction(d,'taxCircle'))
       }];
     return sourceRows.map(item=>({
       ...item,
@@ -44,8 +50,7 @@ export function projectMirroredTaxLedgerRows(records:readonly StoryPayment[]):Ta
       payment_type:paymentServiceName[payment.service]||payment.service,
       assessment_year:item.ay,
       income_year:'—',
-      tax_zone:text(d?.taxZone),tax_circle:text(d?.taxCircle),
-      zone:text(d?.taxZone),circle:text(d?.taxCircle),
+      zone:item.tax_zone,range:item.tax_range,circle:item.tax_circle,
       payment_channel:text(d?.paymentChannel)!=='—'?text(d?.paymentChannel):text(d?.paymentMethod),
       receipt_reference:text(d?.receiptReference),
       receipt_status:payment.status.replaceAll('_',' '),

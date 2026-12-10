@@ -108,8 +108,8 @@ export function OfficePaymentReferenceOverview({payments,filters,onChangeFilters
   });
   const filterDefs:FilterDef[]=[
     filterDef('year',t('Assessment Year','করবর্ষ'),uniq(lines.map(l=>l.year))),
-    filterDef('zone',t('Tax Zone','কর অঞ্চল'),uniq(lines.map(l=>recorded(l.parent.details?.taxZone)))),
-    filterDef('circle',t('Tax Circle','কর সার্কেল'),uniq(lines.filter(l=>!draft.zone||l.parent.details?.taxZone===draft.zone).map(l=>recorded(l.parent.details?.taxCircle)))),
+    filterDef('zone',t('Tax Zone','কর অঞ্চল'),uniq(lines.map(l=>recorded(l.zone)))),
+    filterDef('circle',t('Tax Circle','কর সার্কেল'),uniq(lines.filter(l=>!draft.zone||l.zone===draft.zone).map(l=>recorded(l.circle)))),
     filterDef('service',t('Tax Service','কর সেবা'),uniq(lines.map(l=>recordedService(l.parent))),service),
     filterDef('head',t('Payment Head','পেমেন্ট হেড'),uniq(lines.filter(l=>!draft.service||recordedService(l.parent)===draft.service).map(l=>l.headKey)),headLabel),
     {key:'from',label:t('From date','শুরুর তারিখ'),type:'date'},
