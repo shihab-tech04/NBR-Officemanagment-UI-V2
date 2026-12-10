@@ -107,7 +107,12 @@ export function parseOfficeMoneyMinor(value: unknown): number | null {
 
 /** Present only allocations that reconcile to the source transaction.
  * Do not guess a taxpayer, tax head, or amount from an incomplete record. */
-function paymentItemJurisdiction(details:NonNullable<StoryPayment['details']>,index:number){
+function paymentItemJurisdiction(details:NonNullable<StoryPayment['details']>,index:number,tin:string){
+  const target=details.allocations?.length?details.allocations[index]?.taxpayerTin:
+    details.receiptSnapshot?.allocationItems?.length?details.receiptSnapshot.allocationItems[index]?.taxpayerTin:
+    details.taxpayerTin??details.receiptSnapshot?.taxpayerTin;
+  if(target!==tin)return {};
+
   const values={taxZone:recordedOfficeItemJurisdiction(details,index,'taxZone'),
     taxRange:recordedOfficeItemJurisdiction(details,index,'taxRange'),
     taxCircle:recordedOfficeItemJurisdiction(details,index,'taxCircle')};
@@ -122,7 +127,7 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
   if(payment.service==='GIFT_TAX'){
     const gift=verifiedGiftDetails(payment);
     if(!gift||(scope&&(scope.taxpayerTin!==gift.donor.tin||(scope.assessmentYear&&scope.assessmentYear!=='all'&&scope.assessmentYear!==details.assessmentYear))))return [];
-    const jurisdiction=paymentItemJurisdiction(details,0);
+    const jurisdiction=paymentItemJurisdiction(details,0,gift.donor.tin);
     return [{taxpayer:gift.donor.name,taxpayerTin:gift.donor.tin,service:'Gift Tax',assessmentYear:details.assessmentYear!,amountMinor:payment.amountMinor,...jurisdiction}];
   }
   const lines = Array.isArray(details.lines) ? details.lines : [];
@@ -299,8 +304,8 @@ export function getOfficePaymentItems(payment: StoryPayment | null, scope?: Offi
   if(total !== payment.amountMinor)return [];
   // Attach jurisdiction before taxpayer scoping so the source position remains
   // authoritative. Passport-only travel must never inherit TIN jurisdiction.
-  if(payment.service!=='TRAVEL_TAX')items=items.map((item,index)=>item.taxpayerTin?
-    {...item,...paymentItemJurisdiction(details,index)}:item);
+  if(payment.service!=='TRAVEL_TAX'&&(explicit.length||items.length===lines.length))items=items.map((item,index)=>item.taxpayerTin?
+    {...item,...paymentItemJurisdiction(details,index,item.taxpayerTin)}:item);
   if(!scope)return items;
   // Passenger names alone cannot grant account-level visibility.
   if(passengers?.length)return [];
