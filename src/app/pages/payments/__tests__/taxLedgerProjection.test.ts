@@ -40,3 +40,17 @@ describe('SQL-mirrored Office taxpayer ledger projection',()=>{
     expect(rows[0].balance).toBe('—');
   });
 });
+
+it('retains per-recipient Zone, Range and Circle, not the payer parent fields',()=>{
+ const payment=structuredClone(newPayment);
+ Object.assign(payment.details!,{taxpayerTin:'999999999999',taxZone:'Parent Zone',taxRange:'Parent Range',taxCircle:'Parent Circle'});
+ Object.assign(payment.details!.allocations![0],{allocationId:'a',taxZone:'Zone A',taxRange:'Range A',taxCircle:'Circle A'});
+ Object.assign(payment.details!.allocations![1],{allocationId:'b',taxZone:'Zone B',taxRange:'Range B',taxCircle:'Circle B'});
+ const rows=projectMirroredTaxLedgerRows([payment]);
+ expect(rows[0]).toMatchObject({tin:'123456789012',tax_zone:'Zone A',tax_range:'Range A',tax_circle:'Circle A'});
+ expect(rows[1]).toMatchObject({tin:'234567890123',tax_zone:'Zone B',tax_range:'Range B',tax_circle:'Circle B'});
+ delete payment.details!.allocations![1].taxRange;
+ expect(projectMirroredTaxLedgerRows([payment])[1].tax_range).toBe('—');
+ const unresolved=projectMirroredTaxLedgerRows([{...payment,amountMinor:5001}]);
+ expect(unresolved[0]).toMatchObject({tin:'—',tax_zone:'—',tax_range:'—',tax_circle:'—',credit:'—'});
+});
