@@ -92,12 +92,14 @@ export function registrationHistoryEvents(
 }
 
 const actionLabels: Record<CorrectionReviewAction, readonly [string, string]> = {
+  APPROVE: ["Correction approved", "সংশোধন অনুমোদিত"],
   MAKER_ACKNOWLEDGE: ["Maker acknowledged", "মেকার স্বীকৃতি দিয়েছেন"],
   REVIEWER_VERIFY: ["Reviewer verified", "রিভিউয়ার যাচাই করেছেন"],
   APPROVER_CLOSE: ["Approver closed", "অনুমোদনকারী বন্ধ করেছেন"],
   REJECT: ["Correction rejected", "সংশোধন আবেদন প্রত্যাখ্যাত"],
 };
 const roleLabels: Record<OfficeCorrectionDecisionEvent["role"], readonly [string, string]> = {
+  SUPER_ADMIN: ["Super Admin", "সুপার অ্যাডমিন"],
   MAKER: ["Maker", "মেকার"],
   REVIEWER: ["Reviewer", "রিভিউয়ার"],
   APPROVER: ["Approver", "অনুমোদনকারী"],
@@ -148,8 +150,8 @@ export function correctionHistoryEvents(
       const occurredAt = eventTime(decision.occurredAt);
       const eventId = "correction-decision:" + decision.messageId;
       if (!occurredAt || seen.has(eventId)) continue;
-      const action = actionLabels[decision.action];
-      const role = roleLabels[decision.role];
+      const action = actionLabels[decision.action] ?? ["Decision recorded", "সিদ্ধান্ত নথিভুক্ত"];
+      const role = roleLabels[decision.role] ?? ["Not recorded", "নথিভুক্ত নয়"];
       // Decisions are already ACKNOWLEDGED by the Office-to-Taxpayer
       // command bridge. Attribute only stored officer evidence; a legacy
       // row without actor/reason must never invent one.
@@ -164,9 +166,9 @@ export function correctionHistoryEvents(
         titleEn: "Office correction decision acknowledged",
         titleBn: "অফিস সংশোধন সিদ্ধান্ত স্বীকৃত",
         detailEn: action[0] + " · role " + role[0] + officerEn + reasonEn +
-          " · case " + requestId + " · no change to the original payment",
+          " · case " + requestId + (decision.action === "APPROVE" ? " · original payment reference retained" : " · no change to the original payment"),
         detailBn: action[1] + " · ভূমিকা " + role[1] + officerBn + reasonBn +
-          " · কেস " + requestId + " · মূল পেমেন্ট অপরিবর্তিত",
+          " · কেস " + requestId + (decision.action === "APPROVE" ? " · মূল পেমেন্ট রেফারেন্স সংরক্ষিত" : " · মূল পেমেন্ট অপরিবর্তিত"),
         provenanceEn: "Taxpayer SQL source event " + inquiry.sourceEventId +
           " (" + inquiry.sourceEventType + ") · Office SQL correction case " + requestId +
           " · Office SQL acknowledged outbox message " + decision.messageId +

@@ -51,6 +51,30 @@ const linkedCorrection = [{
 }] as unknown as LinkedTaxpayerCorrection[];
 
 describe("Office taxpayer Tax Journey", () => {
+  it("renders acknowledged direct Super Admin APPROVE and REJECT decisions in both languages", () => {
+    const source = linkedCorrection[0];
+    const corrections: LinkedTaxpayerCorrection[] = [{
+      ...source,
+      inquiry: {...source.inquiry, decisionHistory: [
+        {messageId:"direct-approve", action:"APPROVE", role:"SUPER_ADMIN",
+          occurredAt:"2026-11-10T12:00:00Z", deliveryState:"ACKNOWLEDGED"},
+        {messageId:"direct-reject", action:"REJECT", role:"SUPER_ADMIN",
+          occurredAt:"2026-11-10T13:00:00Z", deliveryState:"ACKNOWLEDGED"},
+      ]},
+    }];
+    const events = correctionHistoryEvents(corrections);
+    expect(events).toHaveLength(3);
+    const approved = events.find(event => event.id === "correction-decision:direct-approve")!;
+    expect(approved.detailEn).toContain("Correction approved · role Super Admin");
+    expect(approved.detailBn).toContain("সংশোধন অনুমোদিত · ভূমিকা সুপার অ্যাডমিন");
+    expect(approved.detailEn).not.toContain("no change to the original payment");
+    const rejected = events.find(event => event.id === "correction-decision:direct-reject")!;
+    expect(rejected.detailEn).toContain("Correction rejected · role Super Admin");
+    for (const language of ["en", "bn"] as const) {
+      expect(() => renderToStaticMarkup(<OfficeTaxJourney language={language}
+        entries={[]} evidenceEvents={events} onOpen={()=>{}} correctionsAvailable />)).not.toThrow();
+    }
+  });
   it("shows SQL payment records across calendar years, newest first, without implying settlement", () => {
     const html = renderToStaticMarkup(<OfficeTaxJourney language="en" onOpen={() => {}}
       entries={[
