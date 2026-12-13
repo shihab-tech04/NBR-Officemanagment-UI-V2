@@ -47,7 +47,7 @@ async function token():Promise<string>{
 /** The Office UI never copies taxpayer profile data to its own database. */
 export async function getOfficeTaxpayerRegistrations():Promise<TaxpayerRegistrationProfile[]>{
  const access=await token();
- const response=await fetch(ENDPOINT,{cache:'no-store',headers:{
+ const response=await fetch(ENDPOINT,{cache:'no-store',signal:AbortSignal.timeout(30000),headers:{
    Authorization:'Bearer '+access,apikey:PUBLISHABLE_KEY,Accept:'application/json'
  }});
  const body=await response.json().catch(()=>null) as {success?:boolean;profiles?:unknown[]}|null;
@@ -120,7 +120,7 @@ export function projectOfficePreviewTaxpayers(source:unknown):OfficePreviewTaxpa
 export async function getOfficePreviewTaxpayers():Promise<OfficePreviewTaxpayer[]>{
  const response=await fetch(PRIMARY_TAXPAYER_URL+
   '/rest/v1/sim_payment_users?select=id,role_code,name_en,focus_en,jurisdiction_label&order=id.asc&limit=100',
-  {cache:'no-store',headers:{apikey:PUBLISHABLE_KEY,Accept:'application/json'}});
+  {cache:'no-store',signal:AbortSignal.timeout(30000),headers:{apikey:PUBLISHABLE_KEY,Accept:'application/json'}});
  if(!response.ok)throw Error('Taxpayer V2 preview directory is unavailable');
  return projectOfficePreviewTaxpayers(await response.json());
 }

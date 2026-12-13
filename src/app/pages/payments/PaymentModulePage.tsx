@@ -190,20 +190,22 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     const refresh=createSingleFlight(async()=>{
       try {
         const payments=await getStoryPayments();
-        // A notice-service failure must never blank the payment register or its dashboard.
-        let notices:StoryNotice[]=[];
-        let noticeUnavailable=false;
-        try {notices=await getStoryNotices();}
-        catch {noticeUnavailable=true;}
+        // Publish the authorized payment snapshot without waiting for the notices feed.
+        const visibleIds=new Set(payments.map(item=>item.id));
         if(mounted){
-          const visibleIds=new Set(payments.map(item=>item.id));
           setStoryPayments(payments);
-          setStoryNotices(notices.filter(notice=>visibleIds.has(notice.paymentId)));
-          setStoryNoticeUnavailable(noticeUnavailable);
+          setStoryNotices(previous=>previous.filter(notice=>visibleIds.has(notice.paymentId)));
           setStoryError('');
           setStoryLoading(false);
         }
-      }catch(e){if(mounted){setStoryError(e instanceof Error?e.message:'Payment connection failed');setStoryLoading(false);}}
+        try {
+          const notices=await getStoryNotices();
+          if(!Array.isArray(notices))throw Error('Invalid Office notice response');
+          if(mounted){setStoryNotices(notices.filter(notice=>visibleIds.has(notice.paymentId)));setStoryNoticeUnavailable(false);}
+        }catch {if(mounted){setStoryNotices([]);setStoryNoticeUnavailable(true);}}
+      }catch(e){if(mounted){setStoryPayments([]);setStoryNotices([]);setStoryError(current==='taxpayer-360'
+        ? (i18n.resolvedLanguage?.startsWith('bn')?'পেমেন্ট রেকর্ড সাময়িকভাবে অনুপলব্ধ।':'Payment records are temporarily unavailable.')
+        : e instanceof Error?e.message:'Payment connection failed');setStoryLoading(false);}}
     });
     void refresh();
     // A full payment read spans multiple SQL pages; never overlap refreshes.
@@ -361,20 +363,27 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
     if(current!=='corrections' && !(current==='taxpayer-360' && !!selectedTin &&
       (taxpayerTab==='dashboard'||taxpayerTab==='correctionsTab'||taxpayerTab==='notices'||taxpayerTab==='taxJourney'||taxpayerTab==='ledger')))return;
     let active=true;
-    const refresh=async()=>{
-      try{
-        const queue=await listOfficeCorrectionInquiries();
-        if(active){setOfficeCorrectionQueue(queue);setOfficeCorrectionError('');setOfficeCorrectionLoading(false);}
-        try{
-          const initiated=await listOfficeInitiatedCorrections();
-          if(active){setOfficeInitiated(initiated);setOfficeInitiationError('');setOfficeInitiationLoading(false);}
-        }catch(error){
-          if(active){setOfficeInitiated([]);setOfficeInitiationError(t('officeCorrectionQueueUnavailable'));setOfficeInitiationLoading(false);}
-        }
-      }catch(error){
-        if(active){setOfficeCorrectionQueue({enabled:false,role:null,items:[]});setOfficeCorrectionError(t('officeCorrectionQueueUnavailable'));setOfficeCorrectionLoading(false);}
-      }
-    };
+    const refresh=createSingleFlight(async()=>{
+      // Independently authorized sources must both settle, even if one fails.
+      await Promise.all([
+        (async()=>{
+          try{
+            const queue=await listOfficeCorrectionInquiries();
+            if(active){setOfficeCorrectionQueue(queue);setOfficeCorrectionError('');}
+          }catch{
+            if(active){setOfficeCorrectionQueue({enabled:false,role:null,items:[]});setOfficeCorrectionError(t('officeCorrectionQueueUnavailable'));}
+          }finally{if(active)setOfficeCorrectionLoading(false);}
+        })(),
+        (async()=>{
+          try{
+            const initiated=await listOfficeInitiatedCorrections();
+            if(active){setOfficeInitiated(initiated);setOfficeInitiationError('');}
+          }catch{
+            if(active){setOfficeInitiated([]);setOfficeInitiationError(t('officeCorrectionQueueUnavailable'));}
+          }finally{if(active)setOfficeInitiationLoading(false);}
+        })(),
+      ]);
+    });
     setOfficeCorrectionLoading(true);
     setOfficeInitiationLoading(true);
     void refresh();
@@ -713,7 +722,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
   })();
   const taxpayerJourneyEvidenceEvents=[
     ...registrationHistoryEvents(registrationProfile),
-    ...correctionHistoryEvents(linkedJourneyCorrections),
+    ...(taxpayerTab==='taxJourney'?correctionHistoryEvents(linkedJourneyCorrections):[]),
   ];
   const taxpayerLedgerContextValue:OfficeTaxpayerLedgerContextValue={
     payments:storyPayments,
@@ -919,8 +928,8 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         </section> : taxpayerTab==='paymentsTab' ? (
       <div className="office-taxpayer-table office-taxpayer-table--payments" data-testid="office-taxpayer-payments-tab">
         {storyLoading?<p className="table-page__desc" role="status">{t('loadingTaxpayers')}</p>:null}
-        {storyError?<p className="table-page__desc" role="alert">{storyError}</p>:null}
-        <PaymentRecordList
+        {storyError?<div role="alert"><p className="table-page__desc">{storyError}</p><button type="button" className="table-card__toolbar-btn" onClick={()=>setStoryRefreshKey(value=>value+1)}>{bnPreview?'আবার চেষ্টা করুন':'Try again'}</button></div>:null}
+        {!storyLoading&&!storyError&&<PaymentRecordList
           key={'taxpayer-payments:'+selectedTin+':'+dashboardPaymentSeedNonce}
           kind="taxpayer-payments"
           exportKind="taxpayer-payments"
@@ -936,7 +945,7 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
           emptyMessage={t('noSampleRecords')}
           onFiltersChange={setTaxpayerPaymentFilters}
           onOpen={record=>view(resolveTaxpayer360TransactionRow(record),t('transactions'))}
-        />
+        />}
       </div>
     ) : taxpayerTab==='beneficiaries' ? (
       <div
@@ -986,12 +995,14 @@ export function PaymentModulePage({page,taxpayerTin,paymentId}: {page: string;ta
         </div>
         {officeCorrectionLoading&&<p className="table-page__desc" role="status">{t('officeCorrectionLoading')}</p>}
         {officeCorrectionError&&<p role="alert" className="table-page__desc">{officeCorrectionError}</p>}
+        {officeInitiationLoading&&<p role="status" className="table-page__desc">{bnPreview?'অফিসের নতুন আবেদন লোড হচ্ছে…':'Loading Office-initiated corrections…'}</p>}
         {officeInitiationError&&<p role="alert" className="table-page__desc">{officeInitiationError}</p>}
+        {(officeCorrectionError||officeInitiationError)&&<button type="button" className="table-card__toolbar-btn" onClick={()=>setCorrectionRefreshKey(value=>value+1)}>{bnPreview?'আবার চেষ্টা করুন':'Try again'}</button>}
         {!officeCorrectionLoading&&!officeCorrectionError&&!officeCorrectionQueue.enabled&&<p className="table-page__desc" role="status">{t('officeCorrectionQueueUnavailable')}</p>}
         {!officeCorrectionLoading&&!officeCorrectionError&&officeCorrectionQueue.enabled&&!canReadOrdinaryCorrections(officeCorrectionQueue)&&
           <p className="table-page__desc" role="status">{bnPreview?'সংশোধন পর্যালোচনা সারি আপনার বর্তমান ভূমিকার জন্য উপলভ্য নয়।':'Correction review inquiries are unavailable for your current Office review role.'}</p>}
         {(storyLoading||storyError)&&<p className="table-page__desc" role={storyError?'alert':'status'}>{storyError||t('loadingTaxpayers')}</p>}
-        {canReadOrdinaryCorrections(officeCorrectionQueue)&&!officeCorrectionError&&!storyLoading&&!storyError&&(
+        {canReadOrdinaryCorrections(officeCorrectionQueue)&&!officeCorrectionLoading&&!officeInitiationLoading&&!officeCorrectionError&&!storyLoading&&!storyError&&(
           <PaymentRecordList
             key={'taxpayer-corrections:'+selectedTin+':'+dashboardCorrectionSeedNonce}
             kind="taxpayer-corrections"

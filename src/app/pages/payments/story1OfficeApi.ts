@@ -49,12 +49,12 @@ async function get<T>(path:string):Promise<T> {
     throw Error('Office officer session changed; sign in again');
   const response=await fetch(ENDPOINT+path,{headers:{
     'Accept':'application/json','Authorization':'Bearer '+session.session.access_token
-  },cache:'no-store'});
+  },cache:'no-store',signal:AbortSignal.timeout(30000)});
   if(response.status===401||response.status===403)
     throw Error('Authorized Office payment officer access is required');
   if(!response.ok)throw Error('Office transactions temporarily unavailable');
   const json=await response.json() as {success:boolean;data:T};
-  if(!json.success)throw Error('Invalid Office payment response');
+  if(!json?.success||json.data==null)throw Error('Invalid Office payment response');
   return json.data;
 }
 /** All UI-submitted transactions; no fixed 100-record cut-off. */

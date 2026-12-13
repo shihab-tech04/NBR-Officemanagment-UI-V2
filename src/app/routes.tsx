@@ -1,5 +1,6 @@
 import { lazy } from "react";
-import { createBrowserRouter, redirect, useParams } from "react-router";
+import { createBrowserRouter, redirect, useParams, useNavigate } from "react-router";
+import { useTranslation } from "react-i18next";
 import { AppRoot } from "./layouts/AppRoot";
 import { PlaceholderPage } from "./pages/PlaceholderPage";
 import { SpecialRegistrationPublicPage } from "./pages/public/SpecialRegistrationPublicPage";
@@ -133,6 +134,17 @@ export function PaymentRoute() {
   return <PaymentModulePage page={page} taxpayerTin={tin} paymentId={paymentId} />;
 }
 
+function Taxpayer360RouteError() {
+  const { i18n } = useTranslation();
+  const navigate = useNavigate();
+  const bn = i18n.resolvedLanguage?.startsWith("bn");
+  return <section className="card payment-module__card" role="alert">
+    <h2>{bn ? "করদাতার তথ্য লোড করা যায়নি" : "Could not load taxpayer information"}</h2>
+    <p>{bn ? "আবার চেষ্টা করুন অথবা করদাতার তালিকায় ফিরে যান।" : "Try again or return to the taxpayer list."}</p>
+    <button type="button" className="table-card__toolbar-btn" onClick={()=>window.location.reload()}>{bn ? "আবার চেষ্টা করুন" : "Try again"}</button>
+    <button type="button" className="table-card__toolbar-btn" onClick={()=>navigate("/payments/taxpayer-360",{replace:true})}>{bn ? "করদাতার তালিকা" : "Taxpayer list"}</button>
+  </section>;
+}
 export const router = createBrowserRouter([
   {
     path: "/special-registration/instructions",
@@ -162,7 +174,7 @@ export const router = createBrowserRouter([
       { path: "payments/overview", Component: PaymentsOverviewPage },
       // Legacy links no longer expose taxpayer-owned beneficiary address books in Office.
       { path: "payments/beneficiaries", loader: async () => redirect("/payments/transactions") },
-      { path: "payments/taxpayer-360/:tin", Component: PaymentRoute },
+      { path: "payments/taxpayer-360/:tin", Component: PaymentRoute, errorElement: <Taxpayer360RouteError /> },
       { path: "payments/transactions/record/:paymentId", Component: PaymentRoute },
       { path: "payments/:subNav", Component: PaymentRoute },
       { path: "administration",  Component: PlaceholderPage },
