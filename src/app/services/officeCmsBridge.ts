@@ -79,6 +79,14 @@ export async function callOfficeCmsBridge<T>(
   const cmsUrl = import.meta.env.VITE_TAXPAY_CMS_SUPABASE_URL as string | undefined;
   const cmsKey = import.meta.env.VITE_TAXPAY_CMS_SUPABASE_PUBLISHABLE_KEY as string | undefined;
   if(!cmsUrl || !cmsKey) throw new Error('TaxPay publishing bridge is not configured.');
+  // Taxpayer 2 is the approved public CMS authority; Original is historical.
+  // A successful write/readback against Original cannot establish publication
+  // to the current public site. Preserve Office auth and the signed deployment
+  // cutover gate; do not redirect automatically or issue a second write.
+  if (action !== 'status' && action !== 'list-banners' &&
+      cmsUrl !== 'https://gmuhitmaynfhipcvbvkh.supabase.co') {
+    throw new Error('Not published to the public TaxPay site: the Office CMS is still configured for the historical database. Your draft is preserved. The approved CMS publishing connection must be restored.');
+  }
   const payload = new FormData();
   payload.append('action',action);
   for (const [key,value] of Object.entries(fields)) {
