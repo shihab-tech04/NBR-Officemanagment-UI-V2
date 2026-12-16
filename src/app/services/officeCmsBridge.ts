@@ -79,6 +79,13 @@ export async function callOfficeCmsBridge<T>(
   const cmsUrl = import.meta.env.VITE_TAXPAY_CMS_SUPABASE_URL as string | undefined;
   const cmsKey = import.meta.env.VITE_TAXPAY_CMS_SUPABASE_PUBLISHABLE_KEY as string | undefined;
   if(!cmsUrl || !cmsKey) throw new Error('TaxPay publishing bridge is not configured.');
+  // Original is the sole CMS authority; Taxpayer V2 owns business data.
+  // Reject every non-CMS endpoint before forwarding the Office access token.
+  // Preserve the existing authenticated publisher and never attempt dual writes.
+  if (cmsUrl !== 'https://eyqhoavnitkrajvyqvxn.supabase.co' ||
+      !/^sb_publishable_[A-Za-z0-9_-]+$/.test(cmsKey)) {
+    throw new Error('Not published: the approved legacy CMS connection is required. Your draft is preserved.');
+  }
   const payload = new FormData();
   payload.append('action',action);
   for (const [key,value] of Object.entries(fields)) {
