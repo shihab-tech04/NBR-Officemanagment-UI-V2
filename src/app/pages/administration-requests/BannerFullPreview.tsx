@@ -3,15 +3,15 @@ import { useEffect, useRef, useState, type CSSProperties, type PointerEvent as R
 import { ChevronLeft, ChevronRight, ReceiptText, WalletCards } from 'lucide-react';
 import type { BannerPalette } from './bannerPalette';
 
-export const BANNER_PREVIEW_CONTRACT_VERSION = 'rev03-citizen-2026-12-16';
+export const BANNER_PREVIEW_CONTRACT_VERSION = 'rev03-compact-citizen-2026-12-16';
 
 export type BannerPreviewDevice = 'desktop' | 'tablet' | 'mobile';
 export type BannerPreviewLanguage = 'en' | 'bn';
 
 export const BANNER_REFERENCE_DIMENSIONS: Record<BannerPreviewDevice, { width: number; minHeight: number }> = {
-  desktop: { width: 772, minHeight: 375 },
-  tablet: { width: 720, minHeight: 298 },
-  mobile: { width: 358, minHeight: 392 },
+  desktop: { width: 772, minHeight: 331 },
+  tablet: { width: 720, minHeight: 280 },
+  mobile: { width: 358, minHeight: 292 },
 };
 
 export type BannerPreviewData = BannerPalette & {
@@ -184,14 +184,14 @@ export function BannerFullPreview({
     if (!stageEl || typeof ResizeObserver === 'undefined') return;
     const update = () => {
       if (stageEl.clientWidth > 0) setStageWidth(stageEl.clientWidth);
-      if (innerEl && innerEl.offsetHeight > 0) setInnerHeight(innerEl.offsetHeight);
+      if (innerEl && innerEl.offsetHeight > 0) setInnerHeight(Math.ceil(innerEl.offsetHeight));
     };
     update();
     const observer = new ResizeObserver(update);
     observer.observe(stageEl);
     if (innerEl) observer.observe(innerEl);
     return () => observer.disconnect();
-  }, [device, targetWidth, language, activeBanner.id]);
+  }, [device, targetWidth, language, activeBanner.id, activeBanner.service_code, fixedCopy, showSurroundingContext]);
 
   const scale = stageWidth > 0 ? Math.min(1, stageWidth / targetWidth) : 1;
   const { style, paletteSource } = resolveThemeVariables(activeBanner);

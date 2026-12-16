@@ -30,38 +30,43 @@ const fixedCopy = {
   action_en: 'Pay Tax', action_bn: 'কর পরিশোধ',
 };
 
-describe('CMS preview matches the Rev03 responsive banner contract', () => {
-  it('enforces Rev03 geometry across desktop, tablet, and mobile viewports and removes legacy conflicts', () => {
+describe('CMS preview matches the Rev03 compact responsive banner contract', () => {
+  it('enforces Rev03 compact geometry across desktop, tablet, and mobile viewports and removes legacy conflicts', () => {
     const css = readFileSync(resolve(process.cwd(), 'src/styles/office-taxpay-hero-preview.css'), 'utf8');
     const cmsCss = readFileSync(resolve(process.cwd(), 'src/styles/content-management.css'), 'utf8');
 
-    expect(BANNER_PREVIEW_CONTRACT_VERSION).toContain('rev03');
+    expect(BANNER_PREVIEW_CONTRACT_VERSION).toContain('rev03-compact');
     expect(BANNER_REFERENCE_DIMENSIONS).toEqual({
-      desktop: { width: 772, minHeight: 375 },
-      tablet: { width: 720, minHeight: 298 },
-      mobile: { width: 358, minHeight: 392 },
+      desktop: { width: 772, minHeight: 331 },
+      tablet: { width: 720, minHeight: 280 },
+      mobile: { width: 358, minHeight: 292 },
     });
 
     expect(css).toContain('.cms-theme-preview--desktop');
     expect(css).toContain('width: 772px;');
-    expect(css).toContain('min-height: 375px;');
+    expect(css).toContain('min-height: 331px;');
+    expect(css).toContain('min-height: 322px;');
+    expect(css).toContain('height: auto;');
+    expect(css).toContain('overflow: visible;');
     expect(css).toContain('border-radius: 20px;');
     expect(css).toContain('object-fit: cover;');
     expect(css).toContain('object-position: right center;');
+    expect(css).toContain("font-family: 'Noto Sans Bengali', 'Poppins', sans-serif;");
 
     expect(css).toContain('.cms-theme-preview--tablet');
     expect(css).toContain('width: 720px;');
-    expect(css).toContain('min-height: 298px;');
+    expect(css).toContain('min-height: 280px;');
     expect(css).toContain('width: var(--preview-copy-width);');
     expect(css).toContain('font-size: 28px;');
 
     expect(css).toContain('.cms-theme-preview--mobile');
     expect(css).toContain('width: 358px;');
-    expect(css).toContain('min-height: 392px;');
-    expect(css).toContain('font-size: 23px;');
+    expect(css).toContain('min-height: 292px;');
+    expect(css).toContain('font-size: 22.6px;');
     expect(css).toContain('height: 78%;');
     expect(css).toContain('object-position: center bottom;');
     expect(css).toContain('object-position: 84% bottom;');
+    expect(css).toContain('transparent 52%');
     expect(css).not.toContain('height: 74%');
     expect(css).not.toContain('height:74%');
     expect(css).not.toContain('object-fit: contain');
@@ -99,6 +104,11 @@ describe('CMS preview matches the Rev03 responsive banner contract', () => {
     const tabletPreview = screen.getByRole('img', { name: /Unpublished tablet banner preview/ });
     expect(tabletPreview).toHaveClass('cms-theme-preview--tablet');
     expect(tabletPreview).toHaveAttribute('data-preview-device', 'tablet');
+
+    rerender(<BannerFullPreview banner={slide} imageSrc="/cropped-art.png" device="desktop" language="bn" fixedCopy={fixedCopy} />);
+    const bnDesktopPreview = screen.getByRole('img', { name: /Unpublished desktop banner preview/ });
+    expect(bnDesktopPreview).toHaveAttribute('lang', 'bn');
+    expect(bnDesktopPreview).toHaveClass('cms-theme-preview--desktop');
   });
 
   it('switches to mobile and Bangla text without changing colors or image', () => {
