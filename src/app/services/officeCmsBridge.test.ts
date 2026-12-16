@@ -101,7 +101,33 @@ describe('Office-issued identity for cross-project CMS publishing', () => {
     expect(JSON.stringify(request.headers)).not.toMatch(/service_role|sb_secret_/);
   });
 
+  it('refuses legacy CMS writes before network dispatch and keeps read-only access', async () => {
+    for (const action of ['publish-banner','delete-banner','publish-logo','restore-logo'] as const) {
+      await expect(callOfficeCmsBridge(action)).rejects.toThrow('historical database');
+    }
+    expect(sdk.fetch).not.toHaveBeenCalled();
+    await callOfficeCmsBridge('list-banners');
+    expect(sdk.fetch).toHaveBeenCalledOnce();
+  });
+
+  it('sends a publish only to the approved primary CMS using the Office identity', async () => {
+    vi.stubEnv('VITE_TAXPAY_CMS_SUPABASE_URL', 'https://gmuhitmaynfhipcvbvkh.supabase.co');
+    await callOfficeCmsBridge('publish-banner', { id: 'intro', expectedVersion: 22 });
+    expect(sdk.fetch).toHaveBeenCalledOnce();
+    const [url, request] = sdk.fetch.mock.calls[0];
+    expect(url).toBe('https://gmuhitmaynfhipcvbvkh.supabase.co/functions/v1/office-cms-publish');
+    expect(request.headers.Authorization).toBe('Bearer office-access-token');
+    expect(request.body.get('expectedVersion')).toBe('22');
+  });
+
+  it('refuses unknown publishing endpoints before forwarding Office credentials', async () => {
+    vi.stubEnv('VITE_TAXPAY_CMS_SUPABASE_URL', 'https://example.invalid');
+    await expect(callOfficeCmsBridge('publish-banner')).rejects.toThrow('Not published');
+    expect(sdk.fetch).not.toHaveBeenCalled();
+  });
+
   it('propagates denied and offline publishing without false success', async () => {
+    vi.stubEnv('VITE_TAXPAY_CMS_SUPABASE_URL', 'https://gmuhitmaynfhipcvbvkh.supabase.co');
     sdk.fetch.mockResolvedValueOnce({ ok: false, status: 403, json: async () => ({ error: 'Office account denied' }) });
     await expect(callOfficeCmsBridge('publish-banner')).rejects.toThrow('Office account denied');
     sdk.fetch.mockRejectedValueOnce(new Error('offline'));
