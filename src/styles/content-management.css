@@ -1639,3 +1639,40 @@
     animation: none;
   }
 }
+
+/* Banner-only editing workspace. Site Logo and other Office screens keep their existing layout. */
+.cms-editor-workspace {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  grid-template-areas: 'preview' 'fields';
+  align-items: start;
+  gap: var(--space-4);
+}
+.cms-banner-preview { grid-area: preview; min-width: 0; margin-bottom: 0; }
+.cms-banner-fields { grid-area: fields; min-width: 0; }
+.cms-banner-preview .cms-integrated-preview__bar { align-items: flex-start; flex-direction: column; }
+.cms-banner-preview .cms-integrated-preview__controls { width: 100%; }
+.cms-banner-preview .cms-segmented button { min-height: 36px; }
+.cms-banner-preview .cms-editor__note { margin-top: 12px; }
+.cms-banner-fields .cms-meta-grid { grid-template-columns: 1fr; }
+.cms-banner-fields .cms-image-grid { grid-template-columns: 1fr; }
+.cms-banner-fields .cms-fields { grid-template-columns: 1fr; }
+.cms-banner-fields .cms-palette-samples { grid-template-columns: repeat(2, minmax(0,1fr)); }
+.cms-banner-fields .cms-upload--mobile .cms-upload__frame { max-width: 290px; max-height: none; justify-self: start; }
+.cms-banner-fields .cms-upload img { object-fit: contain; }
+.cms-banner-fields .cms-artwork-help { margin: 0 0 12px; }
+.cms-banner-fields .cms-section-tabs { gap: 8px; }
+.cms-banner-fields .cms-section-tab { min-height: 44px; }
+.cms-banner-fields .cms-upload-label, .cms-banner-fields .cms-text-button { min-height: 44px; }
+.cms-banner-feedback { margin: 0 0 var(--space-4); overflow-wrap: anywhere; }
+.cms-banner-crop-intro { margin-bottom: 12px; }
+.cms-banner-crop-intro strong { display: block; margin-bottom: 4px; color: var(--color-text-primary); font-size: 14px; }
+@media (min-width: 1560px) {
+  .cms-editor-workspace { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-areas: 'fields preview'; }
+  .cms-banner-preview { position: sticky; top: 12px; }
+  .cms-layout .cms-list { position: sticky; top: 12px; }
+}
+@media (max-width: 480px) {
+  .cms-banner-fields .cms-palette-samples { grid-template-columns: 1fr; }
+  .cms-banner-preview .cms-segmented button { min-height: 44px; }
+}
