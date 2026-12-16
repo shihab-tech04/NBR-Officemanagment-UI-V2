@@ -112,7 +112,17 @@ export function ContentManagementPage() {
   const [newDraft, setNewDraft] = useState<Banner | null>(null);
   const [desiredPosition, setDesiredPosition] = useState(1);
   const [editing, setEditing] = useState(false);
-  const [sectionFilter, setSectionFilter] = useState<SectionFilter>('all');
+  const [sectionFilter, setSectionFilter] = useState<SectionFilter>('artwork');
+  const [validationFocus, setValidationFocus] = useState<string | null>(null);
+  useEffect(() => {
+    if (!validationFocus) return;
+    document.getElementById(validationFocus)?.focus();
+    setValidationFocus(null);
+  }, [validationFocus, sectionFilter]);
+  function revealInvalidField(section: 'colors' | 'content', id: string) {
+    setSectionFilter(current => current === 'all' ? current : section);
+    setValidationFocus(id);
+  }
 
   const [desktopFile, setDesktopFile] = useState<File | null>(null);
   const [mobileFile, setMobileFile] = useState<File | null>(null);
@@ -329,6 +339,7 @@ export function ContentManagementPage() {
   }, [banners, selectedId, newDraft, editing, draft?.id]);
 
   function addBanner() {
+    setSectionFilter('artwork');
     const id = `banner_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const blank: Banner = {
       id, service_code: null, sort_order: banners.length, published: false,
@@ -370,7 +381,7 @@ export function ContentManagementPage() {
       setValidationAttempted(true);
       setMessage('Not published: ' + paletteError);
       const invalidHexKey = PALETTE_KEYS.find(k => typeof draft[k] !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(draft[k] || '')) ?? PALETTE_KEYS[0];
-      document.getElementById(`cms-palette-${invalidHexKey}`)?.focus();
+      revealInvalidField('colors', `cms-palette-${invalidHexKey}`);
       return;
     }
     const invalidField = fields.find(field => !draft[field.key].trim() ||
@@ -378,7 +389,7 @@ export function ContentManagementPage() {
     if (invalidField) {
       setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
-      document.getElementById(`cms-${invalidField.key}`)?.focus();
+      revealInvalidField('content', `cms-${invalidField.key}`);
       return;
     }
     // One click attempts the existing verified Office CMS session directly.
@@ -439,14 +450,14 @@ export function ContentManagementPage() {
       setValidationAttempted(true);
       setMessage('Save not completed: ' + paletteError);
       const invalidHexKey = PALETTE_KEYS.find(k => typeof draft[k] !== 'string' || !/^#[0-9A-Fa-f]{6}$/.test(draft[k] || '')) ?? PALETTE_KEYS[0];
-      document.getElementById(`cms-palette-${invalidHexKey}`)?.focus();
+      revealInvalidField('colors', `cms-palette-${invalidHexKey}`);
       return;
     }
     const invalidField = fields.find(field => !draft[field.key].trim() || (field.max && Array.from(draft[field.key]).length > field.max));
     if (invalidField) {
       setValidationAttempted(true);
       setMessage('Complete English and Bangla fields within the mobile character limits.');
-      document.getElementById(`cms-${invalidField.key}`)?.focus();
+      revealInvalidField('content', `cms-${invalidField.key}`);
       return;
     }
     setBusy(true); setMessage('');
@@ -790,6 +801,8 @@ export function ContentManagementPage() {
   }
 
   function executeSwitchBanner(row: Banner) {
+    setSectionFilter('artwork');
+    setMessage('');
     newDraftIdRef.current = null;
     editingDraftIdRef.current = null;
     setNewDraft(null);
@@ -883,21 +896,23 @@ export function ContentManagementPage() {
               {isDirty && <span className="cms-editor__dirty" role="status">Unsaved changes</span>}
               {!isNewBanner && (
                 <>
-                  <span className={`cms-status${draft.published ? ' is-published' : ''}`}>{draft.published ? 'Published' : 'Unpublished'}</span>
+                  <span className={`cms-status${(savedBanner?.published ?? draft.published) ? ' is-published' : ''}`}>{(savedBanner?.published ?? draft.published) ? 'Published' : 'Unpublished'}</span>
                   <span className="cms-status">v{draft.version}</span>
                 </>
               )}
               <button type="button" className="cms-edit-button" onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden="true"/> Full banner preview</button>
-              {!editing && <button type="button" className="cms-edit-button" disabled={busy} onClick={() => { setEditing(true); setValidationAttempted(false); setMessage(''); }}><Pencil size={16} aria-hidden="true"/> Edit banner</button>}
+              {!editing && <button type="button" className="cms-edit-button" disabled={busy} onClick={() => { setEditing(true); setSectionFilter('artwork'); setValidationAttempted(false); setMessage(''); }}><Pencil size={16} aria-hidden="true"/> Edit banner</button>}
             </div>
           </div>
 
-          {/* Integrated Responsive Live Preview */}
-          <div className="cms-integrated-preview" aria-label="Integrated banner preview">
+          {message && <p className={`cms-message${messageTone} cms-banner-feedback`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
+          <div className="cms-editor-workspace">
+          {/* The preview stays visible alongside the active editing section. */}
+          <aside className="cms-integrated-preview cms-banner-preview" aria-label="Integrated banner preview">
             <div className="cms-integrated-preview__bar">
               <div className="cms-integrated-preview__title">
-                <h3>Live TaxPay Preview</h3>
-                {isDirty && <span className="cms-slot-badge cms-slot-badge--pending">Includes unsaved draft</span>}
+                <h3>Banner preview</h3>
+                {isDirty ? <span className="cms-slot-badge cms-slot-badge--pending">Includes unsaved draft</span> : <span className="cms-slot-badge">Saved version</span>}
               </div>
               <div className="cms-integrated-preview__controls">
                 <div className="cms-segmented" role="group" aria-label="Preview viewport">
@@ -934,11 +949,13 @@ export function ContentManagementPage() {
               slides={previewSlideMode === 'sequence' ? previewSlides : undefined}
               activeSlideIndex={previewSlideMode === 'sequence' ? previewSlideIndex : undefined}
               onActiveSlideChange={previewSlideMode === 'sequence' ? setPreviewSlideIndex : undefined}
-              centered={previewDevice === 'mobile'}
+              centered
             />
-            <p className="cms-editor__note">The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed. Each slide supplies its own artwork and palette. Preview combines this draft’s desktop/mobile artwork and palette with the active intro copy.</p>
-          </div>
+            <p className="cms-editor__note">{isDirty ? 'Preview only — changes are not public yet.' : 'Preview of the saved banner.'} The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.</p>
+            <p className="cms-editor__note">{previewSlideMode === 'sequence' ? 'Catalog preview includes unpublished banners.' : 'Service slides use the main banner text with their own artwork and colors.'}</p>
+          </aside>
 
+          <div className="cms-banner-fields">
           <div className="cms-meta-grid">
             <div className="cms-order-field">
               <div>{editing && draft.id !== 'intro' ? <label htmlFor="cms-banner-category">Banner category</label> : <span className="cms-order-field__label">Banner category</span>}<small>Choose a main banner or a linked tax service</small></div>
@@ -957,10 +974,10 @@ export function ContentManagementPage() {
           {/* Section Switcher preserving all pending draft state across switches */}
           <div className="cms-section-tabs" role="group" aria-label="Banner editor sections">
             {([
-              ['all', 'All sections'],
               ['artwork', 'Artwork'],
               ['content', 'Content'],
               ['colors', 'Colors'],
+              ['all', 'All sections'],
             ] as const).map(([key, label]) => (
               <button
                 key={key}
@@ -977,8 +994,9 @@ export function ContentManagementPage() {
           {/* Artwork Section */}
           <section className="cms-workspace-section" hidden={sectionFilter !== 'all' && sectionFilter !== 'artwork'} aria-label="Artwork management">
             <div className="cms-section-header">
-              <h3>Artwork slots</h3>
+              <h3>Banner images</h3>
             </div>
+            <p className="cms-editor__note cms-artwork-help">Choose the desktop image first. A separate mobile image is optional; otherwise TaxPay uses the desktop artwork.</p>
             <div className="cms-image-grid">
               {(['desktop', 'mobile'] as const).map(device => {
                 const path = device === 'desktop' ? draft.desktop_image_path : draft.mobile_image_path;
@@ -1145,6 +1163,8 @@ export function ContentManagementPage() {
             </div>)}</div>
           </section>
 
+          </div>
+          </div>
           {editing && authState !== 'authorized' && <p role="status" className="cms-editor__note">
              This is an unpublished preview. Publish to TaxPay uses your current Office
              session. Your edits and cropped images remain here if publishing fails.
@@ -1153,7 +1173,7 @@ export function ContentManagementPage() {
           {editing && <div className="cms-actions cms-actions--sticky">
             <div className="cms-actions__secondary">
               <div className="cms-publish-control">
-                <span>Publish</span>
+                <span>Visibility after saving</span>
                 <button type="button" role="switch" aria-label="Publish banner" aria-checked={draft.published} className={`cms-switch${draft.published ? ' is-on' : ''}`} disabled={busy || draft.id === 'intro' || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDraft(current => current ? { ...current, published: !current.published } : null)}><span/></button>
                 <strong>{draft.published ? 'Published' : 'Unpublished'}</strong>
                 {draft.id === 'intro' ? <small>Main banner stays published.</small> : (Boolean(savedBanner?.published) && publishedCount <= 1) ? <small>At least one published banner is required.</small> : null}
@@ -1167,9 +1187,9 @@ export function ContentManagementPage() {
           </div>}
         </section>}
       </div>}
-    {message && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
+    {message && (!draft || tab === 'logo') && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
   </main>
-    {draft && <AppModal open={previewOpen} title="Full banner preview — not yet published"
+    {draft && <AppModal open={previewOpen} title="Full banner preview — preview only"
       onClose={() => setPreviewOpen(false)} size="xxxl"
       footer={<button type="button" className="cms-primary" onClick={() => setPreviewOpen(false)}>Return to editor</button>}>
       <div className="cms-theme-preview-controls" role="group" aria-label="Banner preview settings">

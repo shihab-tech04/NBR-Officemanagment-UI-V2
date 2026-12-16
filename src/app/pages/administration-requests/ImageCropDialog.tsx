@@ -153,7 +153,7 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
       </div>
     </div>}
   >
-    <p className="cms-editor__note">Drag the image or use the sliders to choose what appears on TaxPay.</p>
+    {isBannerCrop ? <div className="cms-banner-crop-intro"><strong>Position your artwork</strong><p className="cms-editor__note">{isDesktopBannerCrop ? 'Keep important artwork on the right and leave room for text on the left.' : 'Keep important artwork toward the lower part of the image.'} Drag to reposition, or use the sliders below. Apply crop updates the preview only.</p></div> : <p className="cms-editor__note">Drag the image or use the sliders to choose what appears on TaxPay.</p>}
     <div className="cms-crop__stage">
       {bitmap ? (
         <div className="cms-crop__stage-frame">
