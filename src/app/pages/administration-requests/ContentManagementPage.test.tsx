@@ -1,4 +1,4 @@
-import { act, render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { verifyPublicImage } from './verifyPublicImage';
@@ -554,6 +554,13 @@ describe('verified TaxPay banner CMS', () => {
     const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File([new Uint8Array(256)], 'new-banner.png', { type: 'image/png' }));
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    expect(screen.queryByRole('dialog', { name: /Full banner preview/ })).not.toBeInTheDocument();
+    const inlinePreview = document.querySelector('.cms-integrated-preview .cms-theme-preview')!;
+    expect(inlinePreview).toHaveAccessibleName(
+      'Unpublished desktop banner preview. Pay and Manage Your Taxes Digitally. Choose a tax payment. Actions shown: Pay Income Tax; Other Tax.',
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Full banner preview' }));
     const dialog = await screen.findByRole('dialog', { name: /Full banner preview/ });
     const preview = dialog.querySelector('.cms-theme-preview')!;
     expect(preview).toHaveAccessibleName(
@@ -915,7 +922,6 @@ describe('verified TaxPay banner CMS', () => {
     const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File([new Uint8Array(256)], 'kept.png', { type: 'image/png' }));
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
-    await user.click(screen.getByRole('button', { name: 'Return to editor' }));
     expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
 
     await user.upload(input, new File([new Uint8Array(256)], 'cancelled-replacement.png', { type: 'image/png' }));
@@ -952,8 +958,8 @@ describe('verified TaxPay banner CMS', () => {
     const mobileHeadingBn = screen.getByLabelText('Mobile heading · বাংলা');
     await user.clear(mobileHeadingBn);
     await user.type(mobileHeadingBn, 'বাংলায় কর পরিশোধ');
-    expect(screen.getByText(`${Array.from('বাংলায় কর পরিশোধ').length}/24 characters · one line on mobile`)).toBeInTheDocument();
-    expect(screen.getByText('16/24 characters · one line on mobile')).toBeInTheDocument();
+    expect(screen.getByText(`${Array.from('বাংলায় কর পরিশোধ').length}/24 characters`)).toBeInTheDocument();
+    expect(screen.getByText('16/24 characters')).toBeInTheDocument();
 
     const bridgeCallsBeforePreview = deps.bridge.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Full banner preview' }));
@@ -1000,4 +1006,184 @@ describe('verified TaxPay banner CMS', () => {
     expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforeEdit);
   });
 
+  it('preserves an unpublished banner draft and cropped image when auth drops and omits unpublished rows from public reads', async () => {
+    const { client, setSession } = makeClient(true, true, { extraBanner: true });
+    client.from = vi.fn(() => {
+      const q: Record<string, unknown> = {};
+      q.order = vi.fn(() => q);
+      q.eq = vi.fn(() => q);
+      // Public signed-out query returns ONLY published rows (omits service-1)
+      q.then = (onFulfilled: (v: unknown) => unknown) => Promise.resolve({
+        data: [row()],
+        error: null,
+      }).then(onFulfilled);
+      return { select: vi.fn(() => q) };
+    });
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    await user.click(await screen.findByRole('button', { name: /Withholding tax banner/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    const heading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(heading);
+    await user.type(heading, 'Unpublished draft survives sign-out');
+
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(128)], 'unpublished-crop.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+
+    // Drop auth session: public list omits service-1, yet editor MUST retain selection & draft
+    act(() => { setSession(false); });
+    await waitFor(() => expect(screen.getByText(/Changes are published only when this Office session has existing publishing access/)).toBeInTheDocument());
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Unpublished draft survives sign-out');
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+
+    act(() => { setSession(true); });
+    await waitFor(() => expect(screen.queryByText(/Changes are published only when this Office session has existing publishing access/)).not.toBeInTheDocument());
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Unpublished draft survives sign-out');
+  });
+
+  it('supports integrated desktop/tablet/mobile and carousel previews, section switching draft preservation, and Desktop fallback labeling', async () => {
+    const { client } = makeClient(true, true, { extraBanner: true });
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    await screen.findByRole('button', { name: 'Edit banner' });
+    // Toggle Tablet in integrated inline preview
+    await user.click(screen.getByRole('button', { name: 'Tablet' }));
+    expect(document.querySelector('.cms-integrated-preview .cms-theme-preview--tablet')).toBeInTheDocument();
+
+    // Switch to Carousel mode
+    await user.click(screen.getByRole('button', { name: /Carousel \(2\)/ }));
+    expect(screen.getByRole('button', { name: 'Next banner slide' })).toBeInTheDocument();
+
+    // Edit banner -> verify section filter switching keeps unsaved text & pending files
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    const heading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(heading);
+    await user.type(heading, 'Preserved across section switch');
+
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(128)], 'desk-only.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    // Desktop pending crop & Mobile has no dedicated image -> Mobile shows Desktop fallback badge
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Pending crop');
+    expect(container.querySelector('.cms-upload--mobile')).toHaveTextContent('Desktop fallback');
+
+    await user.click(screen.getByRole('button', { name: 'Colors' }));
+    expect(container.querySelector('[aria-label="Artwork management"]')).toHaveAttribute('hidden');
+    await user.click(screen.getByRole('button', { name: 'Content' }));
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Preserved across section switch');
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+  });
+
+  it('protects manual palette adjustments during subsequent crop and preserves valid colors when removing an artwork slot', async () => {
+    const { client } = makeClient(true);
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    const bgHex = screen.getByLabelText('Light background hex');
+    await user.clear(bgHex);
+    await user.type(bgHex, '#F0F7FF');
+    expect(screen.getByText('Manually adjusted')).toBeInTheDocument();
+
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(128)], 'reframe.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    // Manual override must NOT be clobbered on crop apply
+    expect(screen.getByLabelText('Light background hex')).toHaveValue('#F0F7FF');
+    expect(screen.getByText(/Your manual colors were kept/)).toBeInTheDocument();
+
+    // Removing artwork preserves the banner's valid colors
+    await user.click(screen.getByRole('button', { name: 'Remove image' }));
+    expect(screen.getByLabelText('Light background hex')).toHaveValue('#F0F7FF');
+  });
+
+  it('keeps active banner edits intact on reselection and protects dirty drafts before switching or adding without SQL writes', async () => {
+    const { client } = makeClient(true, true, { extraBanner: true });
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    const introBtn = await screen.findByRole('button', { name: /Tax payments, without the confusion/ });
+    const serviceBtn = screen.getByRole('button', { name: /Withholding tax banner/ });
+    const mutationsBefore = () => deps.bridge.mock.calls.filter(([action]) => action !== 'list-banners').length;
+    expect(mutationsBefore()).toBe(0);
+
+    // Clean switch while in edit mode (isDirty === false) requires NO discard confirmation
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(serviceBtn);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(serviceBtn).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('button', { name: 'Edit banner' })).toBeInTheDocument();
+    expect(mutationsBefore()).toBe(0);
+
+    // Clean Add banner while in clean edit mode also opens immediately without confirmation
+    await user.click(introBtn);
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'Add banner' }));
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'New Banner' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(introBtn).toHaveAttribute('aria-current', 'true');
+
+    // Edit intro banner with pending text, manual palette, and cropped artwork
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    const heading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(heading);
+    await user.type(heading, 'Reselect must keep this draft');
+    await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    const bgHex = screen.getByLabelText('Light background hex');
+    await user.clear(bgHex);
+    await user.type(bgHex, '#F2F6FC');
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(128)], 'reselect-crop.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+
+    // Clicking currently selected banner MUST be a strict no-op (retains editing, text, palette, crop)
+    await user.click(introBtn);
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
+    expect(introBtn).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Reselect must keep this draft');
+    expect(screen.getByLabelText('Light background hex')).toHaveValue('#F2F6FC');
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+    expect(mutationsBefore()).toBe(0);
+
+    // Dirty Add banner -> confirm modal -> Cancel retains complete draft and active selection
+    await user.click(screen.getByRole('button', { name: 'Add banner' }));
+    expect(await screen.findByRole('heading', { name: 'Discard unsaved changes?' })).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^cancel$/i }));
+    expect(screen.queryByRole('heading', { name: 'Discard unsaved changes?' })).not.toBeInTheDocument();
+    expect(introBtn).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Reselect must keep this draft');
+    expect(screen.getByLabelText('Light background hex')).toHaveValue('#F2F6FC');
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Cropped image ready');
+
+    // Dirty banner switch -> Cancel retains draft -> Confirm discards local draft only (zero SQL writes)
+    await user.click(serviceBtn);
+    expect(await screen.findByRole('heading', { name: 'Discard unsaved changes?' })).toBeInTheDocument();
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: /^cancel$/i }));
+    expect(introBtn).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Reselect must keep this draft');
+
+    await user.click(serviceBtn);
+    expect(await screen.findByRole('heading', { name: 'Discard unsaved changes?' })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Discard changes' }));
+    expect(serviceBtn).toHaveAttribute('aria-current', 'true');
+    expect(screen.getByRole('heading', { name: 'Service Banner' })).toBeInTheDocument();
+    expect(mutationsBefore()).toBe(0);
+  });
 });
+

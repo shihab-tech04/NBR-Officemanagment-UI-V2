@@ -22,7 +22,7 @@ describe('image crop dialog', () => {
 
   afterEach(() => vi.restoreAllMocks());
 
-  it('exports the preview as the exact banner dimensions and does not publish by itself', async () => {
+  it('exports the preview as the exact banner dimensions, renders desktop safe-area guides, and does not publish by itself', async () => {
     const apply = vi.fn();
     const cancel = vi.fn();
     const file = new File(['png'], 'photo.png', { type: 'image/png' });
@@ -30,6 +30,12 @@ describe('image crop dialog', () => {
     render(<ImageCropDialog file={file} title="desktop banner" outputWidth={2172} outputHeight={724} onApply={apply} onCancel={cancel} />);
     await waitFor(() => expect(document.querySelector('canvas[aria-label="desktop banner crop preview. Drag to reposition."]')).toBeInTheDocument());
     await waitFor(() => expect(drawImage).toHaveBeenCalled());
+    const guide = document.querySelector('[data-crop-guide="desktop"]');
+    expect(guide).toBeInTheDocument();
+    expect(guide).toHaveAttribute('aria-hidden', 'true');
+    expect(screen.getByText('Text & blend surface')).toBeInTheDocument();
+    expect(screen.getByText('Primary visible artwork')).toBeInTheDocument();
+
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
     const exported = apply.mock.calls[0][0] as File;
@@ -65,7 +71,7 @@ describe('image crop dialog', () => {
     expect(screen.getByText(/2172 × 724 px/)).toBeInTheDocument();
   });
 
-  it('retains PNG for a transparent banner instead of flattening its artwork', async () => {
+  it('retains PNG for a transparent banner and shows mobile safe-area guides', async () => {
     vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({
       clearRect: vi.fn(), drawImage, fillRect: vi.fn(), imageSmoothingQuality: 'high',
       getImageData: vi.fn(() => ({ data: new Uint8ClampedArray([255, 255, 255, 0]) })),
@@ -75,6 +81,9 @@ describe('image crop dialog', () => {
     render(<ImageCropDialog file={new File(['png'], 'transparent-artwork.png', { type: 'image/png' })}
       title="mobile banner" outputWidth={768} outputHeight={520} onApply={apply} onCancel={vi.fn()} />);
     await waitFor(() => expect(screen.getByRole('combobox', { name: /save as/i })).toHaveValue('image/png'));
+    expect(document.querySelector('[data-crop-guide="mobile"]')).toBeInTheDocument();
+    expect(screen.getByText('Upper text blend')).toBeInTheDocument();
+    expect(screen.getByText('Primary mobile artwork')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
     expect((apply.mock.calls[0][0] as File).type).toBe('image/png');
@@ -91,12 +100,14 @@ describe('image crop dialog', () => {
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
   });
 
-  it('dismisses without creating a replacement image', async () => {
+  it('omits banner safe-area guides for site logo crops and dismisses cleanly', async () => {
     const cancel = vi.fn();
     const apply = vi.fn();
     const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['png'], 'photo.png', { type: 'image/png' })}
       title="site logo" outputWidth={2150} outputHeight={440} onCancel={cancel} onApply={apply} />);
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Apply crop' })).toBeEnabled());
+    expect(document.querySelector('[data-crop-guide]')).not.toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).toHaveBeenCalledOnce();
     expect(apply).not.toHaveBeenCalled();

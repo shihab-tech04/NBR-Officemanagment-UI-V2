@@ -28,6 +28,8 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
   const dragging = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const aspect = outputWidth / outputHeight;
   const previewHeight = Math.round(PREVIEW_WIDTH / aspect);
+  const isBannerCrop = isBannerImageCrop(outputWidth, outputHeight);
+  const isDesktopBannerCrop = isBannerCrop && aspect >= 2;
 
   useEffect(() => {
     let cancelled = false;
@@ -153,10 +155,29 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
   >
     <p className="cms-editor__note">Drag the image or use the sliders to choose what appears on TaxPay.</p>
     <div className="cms-crop__stage">
-      {bitmap ? <canvas ref={canvasRef} width={PREVIEW_WIDTH} height={previewHeight} aria-label={`${title} crop preview. Drag to reposition.`}
-        onPointerDown={startDrag} onPointerMove={drag} onPointerUp={() => { dragging.current = null; }}
-        onPointerCancel={() => { dragging.current = null; }} /> :
-        <p>{error ? 'Image preview unavailable.' : 'Loading image preview…'}</p>}
+      {bitmap ? (
+        <div className="cms-crop__stage-frame">
+          <canvas ref={canvasRef} width={PREVIEW_WIDTH} height={previewHeight} aria-label={`${title} crop preview. Drag to reposition.`}
+            onPointerDown={startDrag} onPointerMove={drag} onPointerUp={() => { dragging.current = null; }}
+            onPointerCancel={() => { dragging.current = null; }} />
+          {isBannerCrop && (
+            <div
+              className={`cms-crop__guide ${isDesktopBannerCrop ? 'cms-crop__guide--desktop' : 'cms-crop__guide--mobile'}`}
+              data-crop-guide={isDesktopBannerCrop ? 'desktop' : 'mobile'}
+              aria-hidden="true"
+            >
+              <div className="cms-crop__guide-blend">
+                <span>{isDesktopBannerCrop ? 'Text & blend surface' : 'Upper text blend'}</span>
+              </div>
+              <div className="cms-crop__guide-safe">
+                <span>{isDesktopBannerCrop ? 'Primary visible artwork' : 'Primary mobile artwork'}</span>
+              </div>
+            </div>
+          )}
+        </div>
+      ) : (
+        <p>{error ? 'Image preview unavailable.' : 'Loading image preview…'}</p>
+      )}
     </div>
     <div className="cms-crop__controls">
       <label>Zoom <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(zoom * 100)}%</span></label>
