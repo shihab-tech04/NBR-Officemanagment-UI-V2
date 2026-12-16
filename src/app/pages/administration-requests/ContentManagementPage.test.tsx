@@ -172,6 +172,7 @@ describe('verified TaxPay banner CMS', () => {
     expect(await screen.findByRole('button', { name: 'Edit banner' })).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Preview without publishing');
     expect(screen.getByRole('button', { name: 'Publish to TaxPay' })).toBeEnabled();
@@ -186,6 +187,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'My cropped edits remain here');
@@ -203,6 +205,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Single-click verified banner');
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -221,6 +224,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     for (const device of ['desktop', 'mobile']) {
       const input = container.querySelector(`.cms-upload--${device} input[type="file"]`) as HTMLInputElement | null;
       expect(input).not.toBeNull();
@@ -249,6 +253,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const input = container.querySelector('.cms-upload--desktop input[type=\"file\"]') as HTMLInputElement | null;
     expect(input).not.toBeNull();
     await user.upload(input!, new File([new Uint8Array(256)], 'desktop.png', { type: 'image/png' }));
@@ -272,6 +277,7 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByRole('button', { name: 'Add banner' })).toBeInTheDocument();
     const user = userEvent.setup();
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.getByRole('button', { name: 'Publish to TaxPay' })).toBeEnabled();
     expect(deps.bridge).not.toHaveBeenCalledWith('publish-banner', expect.anything(), expect.anything());
   });
@@ -283,6 +289,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Unsaved draft stays open');
@@ -329,6 +336,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.queryByRole('combobox', { name: 'Banner category' })).not.toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Publish banner' })).toBeDisabled();
     expect(screen.queryByRole('button', { name: 'Remove banner' })).not.toBeInTheDocument();
@@ -343,6 +351,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Rejected edit');
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -359,6 +368,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Stale read-back edit');
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -374,6 +384,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Publicly verified headline');
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -390,6 +401,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'Unseen on public');
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -417,6 +429,7 @@ describe('verified TaxPay banner CMS', () => {
       'src', expect.stringContaining('taxpay-hero-intro-v9.webp'),
     );
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Updated fixed headline');
@@ -434,6 +447,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'My local change must remain');
@@ -453,6 +467,7 @@ describe('verified TaxPay banner CMS', () => {
     await waitFor(() => expect(screen.getByRole('button', { name:'Edit banner' })).toBeEnabled());
     expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Cropped image ready');
     await user.click(screen.getByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const reloadedHeading = screen.getByLabelText('Desktop heading · English');
     expect(reloadedHeading).toHaveValue('Latest saved headline');
     await user.clear(reloadedHeading);
@@ -474,6 +489,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.clear(screen.getByLabelText('Desktop heading · English'));
     await user.type(screen.getByLabelText('Desktop heading · English'), 'One guarded submission');
     let resolveAuthorization!: (allowed:boolean)=>void;
@@ -496,6 +512,7 @@ describe('verified TaxPay banner CMS', () => {
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:/Withholding tax banner/ }));
     await user.click(screen.getByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name:'Remove banner' }));
     await user.click(screen.getByRole('button', { name:'Delete banner' }));
     expect(await screen.findByText(/latest saved version is v5/i)).toBeInTheDocument();
@@ -506,6 +523,7 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name:'Refresh' }));
     await waitFor(() => expect(screen.getByRole('button', { name:'Edit banner' })).toBeEnabled());
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Latest saved service headline');
     expect(deps.bridge.mock.calls.filter(([action]) => action === 'delete-banner')).toHaveLength(1);
     confirm.mockRestore();
@@ -518,6 +536,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Keep this while refresh fails');
@@ -551,6 +570,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File([new Uint8Array(256)], 'new-banner.png', { type: 'image/png' }));
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
@@ -681,6 +701,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const headline = screen.getByLabelText('Desktop heading · English');
     await user.clear(headline);
     await user.type(headline, 'Local preview only');
@@ -701,6 +722,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name:'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading=screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading,'Temporary headline not for publishing');
@@ -798,11 +820,13 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await screen.findByRole('button', { name: 'Edit banner' });
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.getByRole('heading', { name: 'Desktop content' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Mobile content' })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'Button label' })).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.queryByText('Unsaved changes')).not.toBeInTheDocument();
 
     const headingEn = screen.getByLabelText('Desktop heading · English');
@@ -847,6 +871,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     expect(screen.getByRole('button', { name: 'Match colors to current image' })).toBeEnabled();
   });
 
@@ -874,6 +899,7 @@ describe('verified TaxPay banner CMS', () => {
 
     await user.click(screen.getByRole('button', { name: /Withholding tax banner/ }));
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.selectOptions(screen.getByLabelText('Banner category'), 'TRAVEL_TAX');
     expect(screen.getByLabelText('Banner category')).toHaveValue('TRAVEL_TAX');
     await user.selectOptions(screen.getByLabelText('Banner serial'), '1');
@@ -914,6 +940,7 @@ describe('verified TaxPay banner CMS', () => {
     const user = userEvent.setup();
     const { container } = render(<ContentManagementPage />);
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
 
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
@@ -946,6 +973,7 @@ describe('verified TaxPay banner CMS', () => {
     render(<ContentManagementPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const headingEn = screen.getByLabelText('Desktop heading · English');
     await user.clear(headingEn);
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
@@ -994,6 +1022,7 @@ describe('verified TaxPay banner CMS', () => {
 
     const bridgeCallsBeforeEdit = deps.bridge.mock.calls.length;
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
     const hexInput = screen.getByLabelText('Light background hex');
     await user.clear(hexInput);
@@ -1026,6 +1055,7 @@ describe('verified TaxPay banner CMS', () => {
 
     await user.click(await screen.findByRole('button', { name: /Withholding tax banner/ }));
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Unpublished draft survives sign-out');
@@ -1046,6 +1076,26 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.getByLabelText('Desktop heading · English')).toHaveValue('Unpublished draft survives sign-out');
   });
 
+  it('opens a focused artwork workspace and reveals the invalid section when publishing', async () => {
+    const { client } = makeClient(true);
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+    await screen.findByRole('button', { name: 'Edit banner' });
+    expect(screen.getByRole('button', { name: 'Artwork' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('heading', { name: 'Banner preview' })).toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'Content' }));
+    const heading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(heading);
+    await user.click(screen.getByRole('button', { name: 'Artwork' }));
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true');
+    expect(heading).toHaveFocus();
+    expect(heading).toHaveAttribute('aria-invalid', 'true');
+  });
+
   it('supports integrated desktop/tablet/mobile and carousel previews, section switching draft preservation, and Desktop fallback labeling', async () => {
     const { client } = makeClient(true, true, { extraBanner: true });
     deps.createClient.mockReturnValue(client);
@@ -1064,6 +1114,7 @@ describe('verified TaxPay banner CMS', () => {
 
     // Edit banner -> verify section filter switching keeps unsaved text & pending files
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Preserved across section switch');
@@ -1091,6 +1142,7 @@ describe('verified TaxPay banner CMS', () => {
     const { container } = render(<ContentManagementPage />);
 
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
     const bgHex = screen.getByLabelText('Light background hex');
     await user.clear(bgHex);
@@ -1123,6 +1175,7 @@ describe('verified TaxPay banner CMS', () => {
 
     // Clean switch while in edit mode (isDirty === false) requires NO discard confirmation
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(serviceBtn);
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(serviceBtn).toHaveAttribute('aria-current', 'true');
@@ -1132,6 +1185,7 @@ describe('verified TaxPay banner CMS', () => {
     // Clean Add banner while in clean edit mode also opens immediately without confirmation
     await user.click(introBtn);
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name: 'Add banner' }));
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: 'New Banner' })).toBeInTheDocument();
@@ -1140,6 +1194,7 @@ describe('verified TaxPay banner CMS', () => {
 
     // Edit intro banner with pending text, manual palette, and cropped artwork
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Reselect must keep this draft');
