@@ -102,14 +102,20 @@ describe('image crop dialog', () => {
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
   });
 
-  it('omits banner safe-area guides for site logo crops and dismisses cleanly', async () => {
+  it('omits banner safe-area guides and keeps logo sliders directly visible for variant="logo" site logo crops', async () => {
     const cancel = vi.fn();
     const apply = vi.fn();
     const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['png'], 'photo.png', { type: 'image/png' })}
-      title="site logo" outputWidth={2150} outputHeight={440} onCancel={cancel} onApply={apply} />);
+      title="site logo" outputWidth={2150} outputHeight={440} variant="logo" onCancel={cancel} onApply={apply} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Apply crop' })).toBeEnabled());
     expect(document.querySelector('[data-crop-guide]')).not.toBeInTheDocument();
+    expect(screen.getByText('Drag the image or use the sliders to choose what appears on TaxPay.')).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Advanced adjustments' })).not.toBeInTheDocument();
+    expect(screen.getByRole('slider', { name: /zoom/i })).toBeVisible();
+    expect(screen.getByRole('slider', { name: /horizontal/i })).toBeVisible();
+    expect(screen.getByRole('slider', { name: /vertical/i })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: /save as/i })).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Cancel' }));
     expect(cancel).toHaveBeenCalledOnce();
     expect(apply).not.toHaveBeenCalled();

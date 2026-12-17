@@ -1064,6 +1064,7 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(await screen.findByRole('button', { name: /Withholding tax banner/ }));
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
     await user.click(screen.getByRole('button', { name: 'All sections' }));
+    await user.click(screen.getByRole('button', { name: 'Service-specific stored text' }));
     const heading = screen.getByLabelText('Desktop heading · English');
     await user.clear(heading);
     await user.type(heading, 'Unpublished draft survives sign-out');
@@ -1116,11 +1117,20 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name: 'Tablet' }));
     expect(document.querySelector('.cms-integrated-preview .cms-theme-preview--tablet')).toBeInTheDocument();
 
-    // Switch to Carousel mode
-    await user.click(screen.getByRole('button', { name: /Carousel \(2\)/ }));
-    expect(screen.getByRole('button', { name: 'Next banner slide' })).toBeInTheDocument();
+    // Published carousel excludes unpublished extraBanner, showing only the 1 published banner
+    expect(screen.getByRole('button', { name: /Published carousel \(1\)/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: /Published carousel \(1\)/ }));
+    expect(screen.queryByRole('button', { name: 'Next banner slide' })).not.toBeInTheDocument();
 
-    // Edit banner -> verify section filter switching keeps unsaved text & pending files
+    // Editing an unpublished banner and toggling visibility shows both slides in Pending carousel
+    await user.click(screen.getByRole('button', { name: /Withholding tax banner/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('switch', { name: 'Publish banner' }));
+    await user.click(screen.getByRole('button', { name: /Pending carousel \(2\)/ }));
+    expect(screen.getByRole('button', { name: 'Next banner slide' })).toBeInTheDocument();
+    await user.click(screen.getByRole('switch', { name: 'Publish banner' }));
+    await user.click(screen.getByRole('button', { name: 'Selected' }));
+    await user.click(screen.getByRole('button', { name: /Tax payments, without the confusion/ }));
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
     await user.click(screen.getByRole('button', { name: 'All sections' }));
     const heading = screen.getByLabelText('Desktop heading · English');
@@ -1276,8 +1286,13 @@ describe('verified TaxPay banner CMS', () => {
     expect(screen.queryByRole('button', { name: 'Publish to TaxPay' })).not.toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Content' }));
-    expect(screen.getByText('Service-specific stored text')).toBeInTheDocument();
+    const serviceTextToggle = screen.getByRole('button', { name: 'Service-specific stored text' });
+    expect(serviceTextToggle).toHaveAttribute('aria-expanded', 'false');
+    expect(screen.getByLabelText('Desktop heading · English')).not.toBeVisible();
+    await user.click(serviceTextToggle);
+    expect(serviceTextToggle).toHaveAttribute('aria-expanded', 'true');
     const headingInput = screen.getByLabelText('Desktop heading · English');
+    expect(headingInput).toBeVisible();
     await user.clear(headingInput);
     await user.type(headingInput, 'Saved draft headline');
     expect(screen.getByText('Unsaved banner preview')).toBeInTheDocument();
@@ -1296,5 +1311,138 @@ describe('verified TaxPay banner CMS', () => {
     expect(await screen.findByText(/Saved to SQL; banner remains unpublished\./)).toBeInTheDocument();
     expect(container.querySelector('.cms-actions__danger')).not.toBeInTheDocument();
   });
+
+  it('implements Settings placement, mobile catalog switcher, honest image statuses, and pending reorder + hidden service validation reveal (REV02)', async () => {
+    const baseRow = {
+      ...row(),
+      desktop_image_path: 'banners/intro/saved-desktop.png',
+    };
+    const secondPublished = {
+      ...row(),
+      id: 'tax-return',
+      service_code: 'TAX_WITH_RETURN',
+      sort_order: 1,
+      published: true,
+      heading_en: 'File return quickly',
+      version: 5,
+    };
+    const bannersList: Record<string, unknown>[] = [baseRow, secondPublished, {
+      ...row(),
+      id: 'service-unpub',
+      service_code: 'SOURCE_TAX_DEPOSIT',
+      sort_order: 2,
+      published: false,
+      heading_en: 'Hidden withholding draft',
+      version: 3,
+    }];
+    const query: Record<string, unknown> = {};
+    query.order = vi.fn(() => query);
+    query.eq = vi.fn(() => query);
+    query.then = (onFulfilled: (value: unknown) => unknown) => Promise.resolve({ data: bannersList, error: null }).then(onFulfilled);
+    const client = {
+      auth: {
+        getSession: vi.fn(async () => ({ data: { session: { user: { id: 'verified-user' } } }, error: null })),
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+      },
+      from: vi.fn(() => ({ select: vi.fn(() => query) })),
+      storage: {
+        from: vi.fn(() => ({
+          getPublicUrl: (path: string) => ({ data: { publicUrl: 'https://storage.test/' + path } }),
+        })),
+      },
+    };
+    deps.createClient.mockReturnValue(client);
+    deps.officeClient.mockReturnValue(client);
+    deps.verified.mockResolvedValue(true);
+    deps.bridge.mockImplementation(async (action: string, payload: Record<string, unknown> = {}, files: Record<string, File | null> = {}) => {
+      if (action === 'list-banners') return { banners: bannersList.map(b => ({ ...b })) };
+      if (action === 'publish-banner') {
+        const changes = JSON.parse(String(payload.banner)) as Record<string, unknown>;
+        if (files.desktop) changes.desktop_image_path = 'banners/intro/newly-uploaded-desktop.png';
+        const idx = Math.max(0, bannersList.findIndex(b => b.id === changes.id));
+        const saved = { ...bannersList[idx], ...changes, version: Number(bannersList[idx].version) + 1 };
+        bannersList[idx] = saved;
+        return { banner: saved };
+      }
+      return {};
+    });
+
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    // UX01: Default section is Artwork; Banner category & Display order live inside Settings only (never before Artwork, no duplicates)
+    await screen.findByRole('button', { name: 'Edit banner' });
+    expect(screen.getByRole('button', { name: 'Artwork' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument();
+    expect(screen.getByText('Banner settings').closest('section')).toHaveAttribute('hidden');
+    expect(screen.getAllByText('Banner category')).toHaveLength(1);
+    expect(screen.getAllByText('Display order')).toHaveLength(1);
+
+    // UX06: Loaded SQL image uses honest "Saved image" badge before any verification (never premature "Image verified")
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Saved image');
+    expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Public image verified');
+    expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Image verified');
+
+    // Image load error marks slot as "Image unavailable" honestly
+    const desktopImg = container.querySelector('.cms-upload--desktop img') as HTMLImageElement;
+    act(() => {
+      desktopImg.dispatchEvent(new Event('error'));
+    });
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Image unavailable');
+    await user.click(screen.getByRole('button', { name: 'Retry preview' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Saved image');
+
+    // UX04: Narrow/mobile switcher controls aria-expanded & auto-collapses when selecting a banner
+    const mobileToggle = screen.getByRole('button', { name: 'Switch banner' });
+    expect(mobileToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(mobileToggle);
+    expect(mobileToggle).toHaveAttribute('aria-expanded', 'true');
+    expect(container.querySelector('#cms-banner-catalog-items')).toHaveClass('is-open');
+
+    await user.click(screen.getByRole('button', { name: /Hidden withholding draft/ }));
+    expect(screen.getByRole('button', { name: 'Switch banner' })).toHaveAttribute('aria-expanded', 'false');
+    expect(container.querySelector('#cms-banner-catalog-items')).not.toHaveClass('is-open');
+
+    // UX07: Published carousel excludes unpublished & shows 2 published slides
+    expect(screen.getByRole('button', { name: /Published carousel \(2\)/ })).toBeInTheDocument();
+
+    // UX05: Service banner stored text stays collapsed until needed; validation reveals and focuses hidden service field
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    await user.click(screen.getByRole('button', { name: 'Content' }));
+    const serviceToggle = screen.getByRole('button', { name: 'Service-specific stored text' });
+    expect(serviceToggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(serviceToggle);
+    const serviceHeading = screen.getByLabelText('Desktop heading · English');
+    await user.clear(serviceHeading);
+    await user.click(serviceToggle); // Collapse it again and switch to Settings
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.click(screen.getByRole('button', { name: 'Save as unpublished' }));
+    expect(screen.getByRole('button', { name: 'Content' })).toHaveAttribute('aria-pressed', 'true');
+    expect(screen.getByRole('button', { name: 'Hide service-specific stored text' })).toHaveAttribute('aria-expanded', 'true');
+    expect(serviceHeading).toHaveFocus();
+    await user.type(serviceHeading, 'Fixed service draft');
+
+    // UX09: Reordering existing slide in Settings updates Pending carousel immediately without mutating Published carousel
+    await user.click(screen.getByRole('button', { name: 'Settings' }));
+    await user.selectOptions(screen.getByLabelText('Display order'), '1');
+    await user.click(screen.getByRole('switch', { name: 'Publish banner' }));
+    await user.click(screen.getByRole('button', { name: /Pending carousel \(3\)/ }));
+    // In Pending carousel order [#1 Hidden withholding draft -> #2 Main intro -> #3 File return quickly],
+    // Published carousel still has (2) slides and keeps "Tax payments, without the confusion" untouched
+    expect(screen.getByRole('button', { name: /Published carousel \(2\)/ })).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+
+    // Upload + verify public image on intro marks slot as "Public image verified"
+    await user.click(screen.getByRole('button', { name: /Tax payments, without the confusion/ }));
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    const uploadInput = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(uploadInput, new File([new Uint8Array(128)], 'verified-new.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Local crop ready');
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    await waitFor(() => expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Public image verified'));
+  });
 });
+
 

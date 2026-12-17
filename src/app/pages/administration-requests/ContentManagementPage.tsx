@@ -2,10 +2,10 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { createCmsRefreshGate } from '../../services/cmsRefreshGate';
 import { getTaxPayCmsClient, getTaxPayCmsPublicClient } from '../../services/taxpayCmsClient';
 import { callOfficeCmsBridge, getOfficeCmsAuthClient, isVerifiedOfficeCmsPublisher } from '../../services/officeCmsBridge';
-import { Crop, Eye, ImagePlus, Pencil, Plus, RefreshCcw, RotateCcw, Save, Trash2, UploadCloud } from 'lucide-react';
+import { ChevronDown, ChevronUp, Crop, Eye, ImagePlus, Pencil, Plus, RefreshCcw, RotateCcw, Save, Trash2, UploadCloud } from 'lucide-react';
 import '../../../styles/content-management.css';
 import { AppModal } from '../../components/modals/AppModal';
-import { BannerFullPreview, type BannerPreviewDevice, type BannerPreviewSlide } from './BannerFullPreview';
+import { BannerFullPreview, type BannerPreviewDevice } from './BannerFullPreview';
 import {
   analyzeBannerArtworkSources,
   type ArtworkDeviceKind,
@@ -15,6 +15,12 @@ import {
   validateBannerPalette,
   type BannerPalette,
 } from './bannerPalette';
+import {
+  deriveBannerPreviewModel,
+  resolveArtworkSlotStatus,
+  type ImagePathVerificationState,
+  type PreviewSlideMode,
+} from './bannerPreviewState';
 import { SiteLogoPanel } from './SiteLogoPanel';
 import { ImageCropDialog } from './ImageCropDialog';
 import { IMAGE_FILE_ACCEPT } from './imageCrop';
@@ -34,7 +40,7 @@ type Banner = BannerPalette & {
 type TextKey = 'heading_en' | 'heading_bn' | 'description_en' | 'description_bn' |
   'mobile_heading_en' | 'mobile_heading_bn' | 'mobile_description_en' | 'mobile_description_bn' |
   'action_en' | 'action_bn';
-type SectionFilter = 'all' | 'artwork' | 'content' | 'colors';
+type SectionFilter = 'all' | 'artwork' | 'content' | 'colors' | 'settings';
 type PaletteMode = 'auto' | 'manual' | 'saved' | 'fallback';
 
 const cms = getTaxPayCmsClient();
@@ -114,15 +120,22 @@ export function ContentManagementPage() {
   const [editing, setEditing] = useState(false);
   const [sectionFilter, setSectionFilter] = useState<SectionFilter>('artwork');
   const [advancedColorsOpen, setAdvancedColorsOpen] = useState(false);
+  const [serviceCopyOpen, setServiceCopyOpen] = useState(false);
+  const [mobileCatalogOpen, setMobileCatalogOpen] = useState(false);
   const [validationFocus, setValidationFocus] = useState<string | null>(null);
   useEffect(() => {
     if (!validationFocus) return;
-    document.getElementById(validationFocus)?.focus();
+    const target = document.getElementById(validationFocus);
+    if (target) {
+      target.focus();
+      target.scrollIntoView?.({ block: 'center' });
+    }
     setValidationFocus(null);
-  }, [validationFocus, sectionFilter, advancedColorsOpen]);
-  function revealInvalidField(section: 'colors' | 'content', id: string) {
+  }, [validationFocus, sectionFilter, advancedColorsOpen, serviceCopyOpen]);
+  function revealInvalidField(section: 'colors' | 'content' | 'settings', id: string) {
     setSectionFilter(current => current === 'all' ? current : section);
     if (section === 'colors') setAdvancedColorsOpen(true);
+    if (section === 'content' && draft?.service_code) setServiceCopyOpen(true);
     setValidationFocus(id);
   }
 
@@ -137,7 +150,9 @@ export function ContentManagementPage() {
   const [paletteMode, setPaletteMode] = useState<PaletteMode>('saved');
   const [manualPaletteOverride, setManualPaletteOverride] = useState(false);
   const [slotImageError, setSlotImageError] = useState<{ desktop: boolean; mobile: boolean }>({ desktop: false, mobile: false });
+  const [slotUploadError, setSlotUploadError] = useState<{ desktop: boolean; mobile: boolean }>({ desktop: false, mobile: false });
   const [slotRetryNonce, setSlotRetryNonce] = useState<{ desktop: number; mobile: number }>({ desktop: 0, mobile: 0 });
+  const [verifiedImagePaths, setVerifiedImagePaths] = useState<Record<string, ImagePathVerificationState>>({});
 
   const [busy, setBusy] = useState(false);
   const [initialLoading, setInitialLoading] = useState(Boolean(cms));
@@ -154,8 +169,9 @@ export function ContentManagementPage() {
   const [previewOpen, setPreviewOpen] = useState(false);
   const [previewLanguage, setPreviewLanguage] = useState<'en' | 'bn'>('en');
   const [previewDevice, setPreviewDevice] = useState<BannerPreviewDevice>('desktop');
-  const [previewSlideMode, setPreviewSlideMode] = useState<'selected' | 'sequence'>('selected');
-  const [previewSlideIndex, setPreviewSlideIndex] = useState(0);
+  const [previewSlideMode, setPreviewSlideMode] = useState<PreviewSlideMode>('selected');
+  const [publishedSlideIndex, setPublishedSlideIndex] = useState(0);
+  const [pendingSlideIndex, setPendingSlideIndex] = useState(0);
   const [previewShowContext, setPreviewShowContext] = useState(false);
   const [analyzingPalette, setAnalyzingPalette] = useState(false);
 
@@ -289,12 +305,16 @@ export function ContentManagementPage() {
       setCropTask(null);
       setEditing(false);
       setAdvancedColorsOpen(false);
+      setServiceCopyOpen(false);
       setManualPaletteOverride(false);
       setPaletteMode(initialPaletteMode(nextRow));
       setSlotImageError({ desktop: false, mobile: false });
+      setSlotUploadError({ desktop: false, mobile: false });
+      setVerifiedImagePaths({});
       setValidationAttempted(false);
       setVersionConflict(null);
       setPreviewOpen(false);
+      setPreviewSlideMode('selected');
       setMessage('');
     } catch (error) {
       setMessage(`Refresh not completed. Your unsaved edits and cropped images remain here: ${errorMessage(error)}`);
@@ -339,11 +359,14 @@ export function ContentManagementPage() {
     setRawMobileFile(null);
     setCropTask(null);
     setSlotImageError({ desktop: false, mobile: false });
+    setSlotUploadError({ desktop: false, mobile: false });
   }, [banners, selectedId, newDraft, editing, draft?.id]);
 
   function addBanner() {
     setSectionFilter('artwork');
     setAdvancedColorsOpen(false);
+    setServiceCopyOpen(false);
+    setMobileCatalogOpen(false);
     const id = `banner_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const blank: Banner = {
       id, service_code: null, sort_order: banners.length, published: false,
@@ -361,6 +384,7 @@ export function ContentManagementPage() {
     setManualPaletteOverride(false);
     setPaletteMode('fallback');
     setSlotImageError({ desktop: false, mobile: false });
+    setSlotUploadError({ desktop: false, mobile: false });
     setValidationAttempted(false);
     setVersionConflict(null);
     setMessage('');
@@ -442,9 +466,12 @@ export function ContentManagementPage() {
     setRawMobileFile(null);
     setCropTask(null);
     setSlotImageError({ desktop: false, mobile: false });
+    setSlotUploadError({ desktop: false, mobile: false });
     setPreviewOpen(false);
+    setPreviewSlideMode(current => current === 'pending' ? 'selected' : current);
     setEditing(false);
     setAdvancedColorsOpen(false);
+    setServiceCopyOpen(false);
     setMessage('');
   }
 
@@ -466,6 +493,7 @@ export function ContentManagementPage() {
       return;
     }
     setBusy(true); setMessage('');
+    setSlotUploadError({ desktop: false, mobile: false });
     let committed = false;
     let committedRow: Banner | null = null;
     try {
@@ -490,6 +518,13 @@ export function ContentManagementPage() {
       );
       committed = true;
       committedRow = saved;
+      if ((desktopFile && saved.desktop_image_path) || (mobileFile && saved.mobile_image_path)) {
+        setVerifiedImagePaths(prev => ({
+          ...prev,
+          ...(desktopFile && saved.desktop_image_path ? { [saved.desktop_image_path]: 'uploaded' as const } : {}),
+          ...(mobileFile && saved.mobile_image_path ? { [saved.mobile_image_path]: 'uploaded' as const } : {}),
+        }));
+      }
       const matchesPayload = (value: Banner | null): value is Banner => !!value &&
         Object.entries(payload).every(([key, expected]) =>
           (key === 'desktop_image_path' && desktopFile) || (key === 'mobile_image_path' && mobileFile)
@@ -519,13 +554,16 @@ export function ContentManagementPage() {
         throw new Error('Public TaxPay visibility does not match the committed SQL banner.');
       }
       if (draft.published) {
-        for (const path of new Set([saved.desktop_image_path, saved.mobile_image_path].filter((p): p is string => !!p)))
+        for (const path of new Set([saved.desktop_image_path, saved.mobile_image_path].filter((p): p is string => !!p))) {
           await verifyPublicImage(publicCms, 'taxpay-banners', path);
+          setVerifiedImagePaths(prev => ({ ...prev, [path]: 'verified' }));
+        }
       }
       newDraftIdRef.current = null;
       editingDraftIdRef.current = null;
       setNewDraft(null);
       setEditing(false);
+      setServiceCopyOpen(false);
       setValidationAttempted(false);
       setDesktopFile(null);
       setMobileFile(null);
@@ -534,6 +572,7 @@ export function ContentManagementPage() {
       setManualPaletteOverride(false);
       setPaletteMode(initialPaletteMode(saved));
       setPreviewOpen(false);
+      setPreviewSlideMode(current => current === 'pending' ? 'selected' : current);
       const uploadedImageCount = [saved.desktop_image_path, saved.mobile_image_path]
         .filter((path): path is string => !!path).length;
       const colorsVerified = !!saved.background_color && !!saved.heading_color && !!saved.body_color && !!saved.outline_color;
@@ -556,7 +595,11 @@ export function ContentManagementPage() {
         await noteVersionConflict(draft.id);
         return;
       }
-      setMessage((committed ? 'Saved in SQL, public verification incomplete: ' : 'Save not completed: ') + errorMessage(error));
+      const errDetail = errorMessage(error);
+      if (!committed && /upload|storage|bucket|image|file/i.test(errDetail) && (desktopFile || mobileFile)) {
+        setSlotUploadError({ desktop: Boolean(desktopFile), mobile: Boolean(mobileFile) });
+      }
+      setMessage((committed ? 'Saved in SQL, public verification incomplete: ' : 'Save not completed: ') + errDetail);
     } finally { setBusy(false); }
   }
 
@@ -734,55 +777,105 @@ export function ContentManagementPage() {
     return () => window.removeEventListener('beforeunload', onBeforeUnload);
   }, [isDirty]);
 
-  const resolvePreviewImage = useCallback((banner: Banner, device: BannerPreviewDevice) => {
-    const isDraftBanner = draft?.id === banner.id;
-    const dPrev = isDraftBanner && editing ? desktopPreview : null;
-    const mPrev = isDraftBanner && editing ? mobilePreview : null;
-    if (device === 'desktop' || device === 'tablet') {
-      return dPrev || imageUrl(banner.desktop_image_path) || originalImageUrl(defaultBannerImageId(banner.service_code));
-    }
-    return mPrev || imageUrl(banner.mobile_image_path) || dPrev || imageUrl(banner.desktop_image_path) || originalImageUrl(defaultBannerImageId(banner.service_code));
-  }, [draft?.id, editing, desktopPreview, mobilePreview]);
+  const previewModel = useMemo(
+    () => deriveBannerPreviewModel({
+      banners,
+      draft,
+      isNewBanner,
+      editing,
+      isDirty,
+      desiredPosition,
+      previewDevice,
+      desktopPreviewUrl: desktopPreview,
+      mobilePreviewUrl: mobilePreview,
+      hasPendingMobileFile: Boolean(mobileFile),
+      resolveImageUrl: imageUrl,
+      resolveFallbackImageUrl: serviceCode => originalImageUrl(defaultBannerImageId(serviceCode)),
+    }),
+    [banners, draft, isNewBanner, editing, isDirty, desiredPosition, previewDevice, desktopPreview, mobilePreview, mobileFile],
+  );
 
-  const previewImage = draft ? resolvePreviewImage(draft, previewDevice) : null;
-
-  const previewSlides = useMemo<BannerPreviewSlide[]>(() => {
-    if (!draft) return [];
-    const list = banners.map(row => (row.id === draft.id ? draft : row));
-    if (isNewBanner && !list.some(row => row.id === draft.id)) {
-      const insertAt = Math.max(0, Math.min(desiredPosition - 1, list.length));
-      list.splice(insertAt, 0, draft);
-    }
-    return list.map(slide => {
-      const isDraftSlide = draft.id === slide.id;
-      const slideHasMobile = isDraftSlide && editing
-        ? Boolean(mobileFile || draft.mobile_image_path)
-        : Boolean(slide.mobile_image_path);
-      return {
-        banner: slide,
-        imageSrc: resolvePreviewImage(slide, previewDevice),
-        fallbackImageSrc: originalImageUrl(defaultBannerImageId(slide.service_code)),
-        hasMobileImage: slideHasMobile,
-      };
-    });
-  }, [banners, draft, isNewBanner, desiredPosition, resolvePreviewImage, previewDevice, editing, mobileFile]);
-
+  // Preserve selection by stable banner ID across reordering or visibility toggles
   useEffect(() => {
     if (!draft) return;
-    const idx = previewSlides.findIndex(s => s.banner.id === draft.id);
-    if (idx >= 0) setPreviewSlideIndex(idx);
-  }, [draft?.id, previewSlides.length]);
+    const pubIdx = previewModel.publishedSlides.findIndex(s => s.banner.id === draft.id);
+    if (pubIdx >= 0) setPublishedSlideIndex(pubIdx);
+    else setPublishedSlideIndex(curr => Math.max(0, Math.min(curr, Math.max(0, previewModel.publishedSlides.length - 1))));
+    const pendIdx = previewModel.pendingSlides.findIndex(s => s.banner.id === draft.id);
+    if (pendIdx >= 0) setPendingSlideIndex(pendIdx);
+    else setPendingSlideIndex(0);
+  }, [draft?.id, previewModel.publishedSlides, previewModel.pendingSlides]);
+
+  useEffect(() => {
+    if (!editing && previewSlideMode === 'pending') setPreviewSlideMode('selected');
+  }, [editing, previewSlideMode]);
+
+  const effectivePreviewMode: PreviewSlideMode = previewSlideMode === 'pending' && !editing
+    ? 'selected'
+    : previewSlideMode;
 
   const hasImagePalette = !!draft && PALETTE_KEYS.every(key => typeof draft[key] === 'string');
   const hasAnyBannerArtwork = !!draft && Boolean(desktopFile || mobileFile || draft.desktop_image_path || draft.mobile_image_path);
-  const publishedCount = banners.filter(row => row.published).length;
-  const fixedIntroCopy = useMemo(() => {
-    if (!draft) return undefined;
-    if (draft.service_code) {
-      return banners.find(row => row.service_code === null) || draft;
+  const publishedCount = previewModel.publishedSlides.length;
+
+  const activePreviewRender = useMemo(() => {
+    if (!draft || !previewModel.selectedSlide) return null;
+    if (effectivePreviewMode === 'published') {
+      const list = previewModel.publishedSlides;
+      if (!list.length) {
+        return {
+          mode: 'published' as const,
+          emptyMessage: 'No saved published banners are live on TaxPay right now.',
+        };
+      }
+      const idx = Math.max(0, Math.min(publishedSlideIndex, list.length - 1));
+      const slide = list[idx];
+      return {
+        mode: 'published' as const,
+        banner: slide.banner as Banner,
+        imageSrc: slide.imageSrc,
+        fallbackImageSrc: slide.fallbackImageSrc ?? null,
+        hasMobileImage: slide.hasMobileImage,
+        fixedCopy: previewModel.publishedFixedCopy,
+        slides: list,
+        activeSlideIndex: idx,
+        onActiveSlideChange: setPublishedSlideIndex,
+      };
     }
-    return draft;
-  }, [draft, banners]);
+    if (effectivePreviewMode === 'pending') {
+      const list = previewModel.pendingSlides;
+      if (!list.length) {
+        return {
+          mode: 'pending' as const,
+          emptyMessage: 'Pending carousel has 0 published slides because visibility after saving is set to Unpublished. Switch back to Selected preview to inspect this unpublished banner.',
+        };
+      }
+      const idx = Math.max(0, Math.min(pendingSlideIndex, list.length - 1));
+      const slide = list[idx];
+      return {
+        mode: 'pending' as const,
+        banner: slide.banner as Banner,
+        imageSrc: slide.imageSrc,
+        fallbackImageSrc: slide.fallbackImageSrc ?? null,
+        hasMobileImage: slide.hasMobileImage,
+        fixedCopy: previewModel.pendingFixedCopy,
+        slides: list,
+        activeSlideIndex: idx,
+        onActiveSlideChange: setPendingSlideIndex,
+      };
+    }
+    return {
+      mode: 'selected' as const,
+      banner: draft,
+      imageSrc: previewModel.selectedSlide.imageSrc,
+      fallbackImageSrc: previewModel.selectedSlide.fallbackImageSrc ?? null,
+      hasMobileImage: previewModel.selectedSlide.hasMobileImage,
+      fixedCopy: previewModel.selectedFixedCopy,
+      slides: undefined,
+      activeSlideIndex: undefined,
+      onActiveSlideChange: undefined,
+    };
+  }, [draft, previewModel, effectivePreviewMode, publishedSlideIndex, pendingSlideIndex]);
 
   const messageTone = !message ? ''
     : /public verification (incomplete|failed)|changed in TaxPay|no verified TaxPay publishing access|Refresh not completed|Color analysis was unavailable|manual colors were kept/i.test(message) ? ' cms-message--warning'
@@ -808,6 +901,9 @@ export function ContentManagementPage() {
   function executeSwitchBanner(row: Banner) {
     setSectionFilter('artwork');
     setAdvancedColorsOpen(false);
+    setServiceCopyOpen(false);
+    setMobileCatalogOpen(false);
+    setPreviewSlideMode('selected');
     setMessage('');
     newDraftIdRef.current = null;
     editingDraftIdRef.current = null;
@@ -819,7 +915,10 @@ export function ContentManagementPage() {
   }
 
   function requestSelectBanner(row: Banner) {
-    if (row.id === selectedId) return;
+    if (row.id === selectedId) {
+      setMobileCatalogOpen(false);
+      return;
+    }
     if (isDirty) {
       setPendingNavigation({ type: 'select', banner: row });
       return;
@@ -836,6 +935,35 @@ export function ContentManagementPage() {
   }
 
   const hasOpenModal = previewOpen || Boolean(cropTask) || deleteRequested || Boolean(pendingNavigation);
+  const selectedThumbSrc = draft
+    ? ((editing ? desktopPreview : null)
+      || imageUrl(draft.desktop_image_path)
+      || (editing ? mobilePreview : null)
+      || imageUrl(draft.mobile_image_path)
+      || originalImageUrl(defaultBannerImageId(draft.service_code)))
+    : null;
+  const previewBadgeText = effectivePreviewMode === 'published'
+    ? 'Current published carousel'
+    : effectivePreviewMode === 'pending'
+      ? 'Pending carousel (not public yet)'
+      : isDirty
+        ? 'Unsaved banner preview'
+        : 'Saved banner preview';
+  const previewBadgeClass = effectivePreviewMode === 'published'
+    ? 'cms-slot-badge cms-slot-badge--ready'
+    : (effectivePreviewMode === 'pending' || isDirty)
+      ? 'cms-slot-badge cms-slot-badge--pending'
+      : 'cms-slot-badge';
+  const previewSummaryNote = effectivePreviewMode === 'published'
+    ? 'Current published carousel of saved TaxPay slides in saved display order using saved Main banner text. Unpublished banners and unsaved edits are excluded.'
+    : effectivePreviewMode === 'pending'
+      ? 'Pending carousel — changes are not public yet. Reflects your pending visibility, display order, artwork and Main banner copy after saving.'
+      : (isDirty
+        ? 'Unsaved banner preview — changes are not public yet.'
+        : draft?.published
+          ? 'Saved banner preview of the published TaxPay banner.'
+          : 'Saved banner preview — currently unpublished.')
+        + ' The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.';
 
   return <>
   <main className="cms-page" aria-hidden={hasOpenModal ? 'true' : undefined}>
@@ -862,11 +990,39 @@ export function ContentManagementPage() {
               <Plus size={16} aria-hidden="true"/> Add banner
             </button>
           </div>
+          {draft && (
+            <div className="cms-list__mobile-bar">
+              <div className="cms-list__mobile-selected">
+                <span className="cms-banner-item__thumb" style={draft.background_color ? { backgroundColor: draft.background_color } : undefined} aria-hidden="true">
+                  {selectedThumbSrc ? <img src={selectedThumbSrc} alt="" /> : null}
+                </span>
+                <span className="cms-banner-item__text">
+                  <strong>{isNewBanner ? 'New banner' : (draft.heading_en || savedBanner?.heading_en || '(Untitled banner)')}</strong>
+                  <small>
+                    {isNewBanner
+                      ? `Draft · Position ${desiredPosition}`
+                      : `${(savedBanner?.published ?? draft.published) ? 'Published' : 'Unpublished'} · Position ${desiredPosition}`}
+                  </small>
+                </span>
+              </div>
+              <button
+                type="button"
+                className="cms-list__mobile-toggle"
+                aria-expanded={mobileCatalogOpen}
+                aria-controls="cms-banner-catalog-items"
+                onClick={() => setMobileCatalogOpen(open => !open)}
+              >
+                <span>{mobileCatalogOpen ? 'Hide list' : 'Switch banner'}</span>
+                {mobileCatalogOpen ? <ChevronUp size={16} aria-hidden="true" /> : <ChevronDown size={16} aria-hidden="true" />}
+              </button>
+            </div>
+          )}
           {!cms ? <div className="cms-empty-state"><p>Content service configuration is unavailable.</p></div>
             : initialLoading && !banners.length && !loadError ? <p className="cms-editor__note" role="status">Loading banners…</p>
             : !banners.length && !isNewBanner && loadError ? <div className="cms-empty-state"><p>Could not load TaxPay banners.</p><button type="button" className="cms-refresh-button" disabled={busy} onClick={() => { setInitialLoading(true); void refreshEditor(); }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button></div>
             : !banners.length && !isNewBanner ? <div className="cms-empty-state"><p>No banners available yet.</p><button type="button" className="cms-add-button" disabled={busy} onClick={requestAddBanner}><Plus size={15} aria-hidden="true"/> Add banner</button></div>
             : null}
+          <div id="cms-banner-catalog-items" className={`cms-list__items${mobileCatalogOpen ? ' is-open' : ''}`}>
           {banners.map((row, index) => {
             const thumbSrc = imageUrl(row.desktop_image_path)
               || imageUrl(row.mobile_image_path)
@@ -891,6 +1047,7 @@ export function ContentManagementPage() {
             </span>
             <span className="cms-status">Draft</span>
           </div>}
+          </div>
         </section>
 
         {!draft ? <section className="cms-panel cms-editor" aria-label="Banner details">
@@ -910,8 +1067,9 @@ export function ContentManagementPage() {
               </p>
             </div>
             <div className="cms-editor__header-actions">
-              {isDirty && <span className="cms-editor__dirty" role="status">Unsaved changes</span>}
-              {editing && <span className="cms-editing-badge">Editing</span>}
+              {isDirty
+                ? <span className="cms-editor__dirty" role="status">Unsaved changes</span>
+                : editing ? <span className="cms-editing-badge">Editing</span> : null}
               {!isNewBanner && (
                 <>
                   <span className={`cms-status${(savedBanner?.published ?? draft.published) ? ' is-published' : ''}`}>{(savedBanner?.published ?? draft.published) ? 'Published' : 'Unpublished'}</span>
@@ -930,10 +1088,9 @@ export function ContentManagementPage() {
             <div className="cms-integrated-preview__bar">
               <div className="cms-integrated-preview__title">
                 <h3>Banner preview</h3>
-                <span className={`cms-slot-badge${isDirty ? ' cms-slot-badge--pending' : ''}`}>
-                  {isDirty ? 'Unsaved banner preview' : 'Saved banner preview'}
+                <span className={previewBadgeClass}>
+                  {previewBadgeText}
                 </span>
-                {!draft.published && <span className="cms-slot-badge">Unpublished</span>}
               </div>
               <div className="cms-integrated-preview__controls">
                 <div className="cms-segmented" role="group" aria-label="Preview viewport">
@@ -950,56 +1107,52 @@ export function ContentManagementPage() {
                     </button>
                   ))}
                 </div>
-                {previewSlides.length > 1 && (
-                  <div className="cms-segmented" role="group" aria-label="Slide mode">
-                    <button type="button" aria-pressed={previewSlideMode === 'selected'} onClick={() => setPreviewSlideMode('selected')}>Selected</button>
-                    <button type="button" aria-pressed={previewSlideMode === 'sequence'} onClick={() => setPreviewSlideMode('sequence')}>Carousel ({previewSlides.length})</button>
-                  </div>
-                )}
+                <div className="cms-segmented" role="group" aria-label="Slide mode">
+                  <button type="button" aria-pressed={effectivePreviewMode === 'selected'} onClick={() => setPreviewSlideMode('selected')}>Selected</button>
+                  {previewModel.publishedSlides.length > 0 && (
+                    <button type="button" aria-pressed={effectivePreviewMode === 'published'} onClick={() => setPreviewSlideMode('published')}>
+                      Published carousel ({previewModel.publishedSlides.length})
+                    </button>
+                  )}
+                  {editing && (
+                    <button type="button" aria-pressed={effectivePreviewMode === 'pending'} onClick={() => setPreviewSlideMode('pending')}>
+                      Pending carousel ({previewModel.pendingSlides.length})
+                    </button>
+                  )}
+                </div>
               </div>
             </div>
 
-            <BannerFullPreview
-              banner={draft}
-              imageSrc={previewImage}
-              fallbackImageSrc={originalImageUrl(defaultBannerImageId(draft.service_code))}
-              hasMobileImage={editing ? Boolean(mobileFile || draft.mobile_image_path) : Boolean(draft.mobile_image_path)}
-              device={previewDevice}
-              language={previewLanguage}
-              fixedCopy={fixedIntroCopy}
-              slides={previewSlideMode === 'sequence' ? previewSlides : undefined}
-              activeSlideIndex={previewSlideMode === 'sequence' ? previewSlideIndex : undefined}
-              onActiveSlideChange={previewSlideMode === 'sequence' ? setPreviewSlideIndex : undefined}
-              centered
-            />
-            <p className="cms-editor__note">{isDirty ? 'Unsaved banner preview — changes are not public yet.' : draft.published ? 'Saved banner preview of the published TaxPay banner.' : 'Saved banner preview — currently unpublished.'} The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.</p>
-            {previewSlideMode === 'sequence' && (
-              <p className="cms-editor__note">Carousel preview includes {banners.length - publishedCount > 0 || isNewBanner ? 'unpublished banners in display order.' : 'published banners in display order.'}</p>
-            )}
+            {activePreviewRender && ('emptyMessage' in activePreviewRender ? (
+              <div className="cms-empty-state cms-preview-empty-pending" role="status">
+                <p>{activePreviewRender.emptyMessage}</p>
+              </div>
+            ) : (
+              <BannerFullPreview
+                banner={activePreviewRender.banner}
+                imageSrc={activePreviewRender.imageSrc}
+                fallbackImageSrc={activePreviewRender.fallbackImageSrc}
+                hasMobileImage={activePreviewRender.hasMobileImage}
+                device={previewDevice}
+                language={previewLanguage}
+                fixedCopy={activePreviewRender.fixedCopy}
+                slides={activePreviewRender.slides}
+                activeSlideIndex={activePreviewRender.activeSlideIndex}
+                onActiveSlideChange={activePreviewRender.onActiveSlideChange}
+                centered
+              />
+            ))}
+            <p className="cms-editor__note">{previewSummaryNote}</p>
           </aside>
 
           <div className="cms-banner-fields">
-          <div className="cms-meta-grid">
-            <div className="cms-order-field">
-              <div>{editing && draft.id !== 'intro' ? <label htmlFor="cms-banner-category">Banner category</label> : <span className="cms-order-field__label">Banner category</span>}<small>Choose a main banner or a linked tax service</small></div>
-              {editing && draft.id !== 'intro'
-                ? <select id="cms-banner-category" disabled={busy} value={draft.service_code || ''} onChange={event => setDraft(current => current ? { ...current, service_code: event.target.value || null } : null)}>{bannerCategories.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
-                : <strong>{draft.id === 'intro' ? 'Main banner (fixed)' : formatServiceLabel(draft.service_code)}</strong>}
-            </div>
-            <div className="cms-order-field">
-              <div>{editing ? <label htmlFor="cms-banner-order">Display order</label> : <span className="cms-order-field__label">Display order</span>}<small>Position in the TaxPay banner list</small></div>
-              {editing
-                ? <select id="cms-banner-order" disabled={busy} value={desiredPosition} onChange={event => setDesiredPosition(Number(event.target.value))}>{Array.from({ length: banners.length + (isNewBanner ? 1 : 0) }, (_, index) => <option value={index + 1} key={index + 1}>#{index + 1}</option>)}</select>
-                : <strong>#{desiredPosition}</strong>}
-            </div>
-          </div>
-
-          {/* Section Switcher preserving all pending draft state across switches */}
+          {/* Section Switcher preserving all pending draft state across switches; Artwork is default and primary */}
           <div className="cms-section-tabs" role="group" aria-label="Banner editor sections">
             {([
               ['artwork', 'Artwork'],
               ['content', 'Content'],
               ['colors', 'Colors'],
+              ['settings', 'Settings'],
               ['all', 'All sections'],
             ] as const).map(([key, label]) => (
               <button
@@ -1019,7 +1172,7 @@ export function ContentManagementPage() {
             <div className="cms-section-header">
               <h3>Banner images</h3>
             </div>
-            <p className="cms-editor__note cms-artwork-help">Choose the desktop image first. Mobile artwork is optional; if omitted, TaxPay uses the desktop artwork.</p>
+            <p className="cms-editor__note cms-artwork-help">Choose desktop artwork first. Mobile falls back to desktop if omitted.</p>
             <div className="cms-image-grid">
               {(['desktop', 'mobile'] as const).map(device => {
                 const path = device === 'desktop' ? draft.desktop_image_path : draft.mobile_image_path;
@@ -1034,27 +1187,34 @@ export function ContentManagementPage() {
                 const hasDedicatedSaved = Boolean(path);
                 const isCropping = cropTask?.device === device;
                 const isMobileFallbackToDesktop = device === 'mobile' && !hasPending && !hasDedicatedSaved && Boolean(desktopFile || draft.desktop_image_path);
-                const isFailed = slotImageError[device];
-
-                const badgeText = isFailed ? 'Upload failed'
-                  : isCropping ? 'Cropping…'
-                  : busy && hasPending ? 'Uploading…'
-                  : hasPending ? 'Ready to publish'
-                  : hasDedicatedSaved ? 'Image verified'
-                  : isMobileFallbackToDesktop ? 'Using desktop artwork'
-                  : 'Default artwork';
-                const badgeClass = isFailed ? 'cms-slot-badge cms-slot-badge--error'
-                  : isCropping || hasPending ? 'cms-slot-badge cms-slot-badge--pending'
-                  : hasDedicatedSaved ? 'cms-slot-badge cms-slot-badge--ready'
-                  : 'cms-slot-badge';
+                const isLoadFailed = slotImageError[device];
+                const isUploadFailed = slotUploadError[device];
+                const slotStatus = resolveArtworkSlotStatus({
+                  device,
+                  hasPendingFile: hasPending,
+                  savedPath: path,
+                  isCropping,
+                  isBusy: busy,
+                  isPreviewLoadError: isLoadFailed,
+                  isUploadError: isUploadFailed,
+                  pathVerificationState: path ? verifiedImagePaths[path] : undefined,
+                  hasAnyDesktopArtwork: Boolean(desktopFile || draft.desktop_image_path),
+                });
+                const badgeClass = slotStatus.tone === 'error'
+                  ? 'cms-slot-badge cms-slot-badge--error'
+                  : slotStatus.tone === 'pending'
+                    ? 'cms-slot-badge cms-slot-badge--pending'
+                    : slotStatus.tone === 'ready'
+                      ? 'cms-slot-badge cms-slot-badge--ready'
+                      : 'cms-slot-badge';
 
                 return <div className={`cms-upload cms-upload--${device}`} key={device}>
                   <div className="cms-upload__header">
                     <h4>{device === 'desktop' ? 'Desktop artwork' : 'Mobile artwork'}</h4>
-                    <span className={badgeClass}>{badgeText}</span>
+                    <span className={badgeClass}>{slotStatus.label}</span>
                   </div>
                   <div className="cms-upload__frame">
-                    {preview && !isFailed ? (
+                    {preview && !isLoadFailed ? (
                       <img
                         key={`${preview}-${slotRetryNonce[device]}`}
                         src={preview}
@@ -1064,8 +1224,8 @@ export function ContentManagementPage() {
                     ) : (
                       <div className="cms-no-image">
                         <ImagePlus size={26} aria-hidden="true" />
-                        <p>{isFailed ? 'Could not load image preview.' : 'No image selected'}</p>
-                        {isFailed && (
+                        <p>{isLoadFailed ? 'Image unavailable in preview.' : 'No image selected'}</p>
+                        {isLoadFailed && (
                           <button
                             type="button"
                             className="cms-text-button"
@@ -1080,14 +1240,18 @@ export function ContentManagementPage() {
                       </div>
                     )}
                   </div>
-                  {editing && file && <p className="cms-upload__status-note">Cropped image ready: {file.name}</p>}
+                  {editing && file && <p className="cms-upload__status-note">Cropped image ready: {file.name} · Ready to publish</p>}
                   {!file && isMobileFallbackToDesktop && <p className="cms-upload__status-note">Using desktop artwork.</p>}
                   {editing && <div className="cms-upload-actions">
                     <label className="cms-upload-label"><UploadCloud size={16} aria-hidden="true"/> {hasDedicatedSaved || file ? 'Replace image' : 'Upload image'}
                       <input type="file" accept={IMAGE_FILE_ACCEPT} disabled={busy} onChange={event => {
                         const picked = event.target.files?.[0];
                         event.target.value = '';
-                        if (picked) { setMessage(''); setCropTask({ device, file: picked }); }
+                        if (picked) {
+                          setMessage('');
+                          setSlotUploadError(curr => ({ ...curr, [device]: false }));
+                          setCropTask({ device, file: picked });
+                        }
                       }} />
                     </label>
                     {(rawFile || file || path) && (
@@ -1100,6 +1264,7 @@ export function ContentManagementPage() {
                       if (device === 'desktop') { setDesktopFile(null); setRawDesktopFile(null); }
                       else { setMobileFile(null); setRawMobileFile(null); }
                       setSlotImageError(curr => ({ ...curr, [device]: false }));
+                      setSlotUploadError(curr => ({ ...curr, [device]: false }));
                     }}>Remove image</button>}
                   </div>}
                   <p className="cms-upload__spec">
@@ -1196,37 +1361,72 @@ export function ContentManagementPage() {
           <section className="cms-workspace-section" hidden={sectionFilter !== 'all' && sectionFilter !== 'content'} aria-label="Bilingual content">
             <p className="cms-editor__note cms-content-context-note">
               {draft.service_code
-                ? 'The public Home 2 carousel displays the Main banner’s heading, description, and action labels alongside this service banner’s artwork and colors. The fields below remain stored for this service record.'
-                : 'Main banner copy controls the shared public Home 2 carousel heading, description, and primary action label across artwork slides.'}
+                ? 'The public Home 2 carousel uses Main banner text alongside this service banner’s artwork and colors.'
+                : 'Main banner copy controls the shared public Home 2 carousel heading, description, and primary button label across slides.'}
             </p>
-            {draft.service_code && <p className="cms-content-secondary-label">Service-specific stored text</p>}
-            <div className="cms-field-groups">{fieldGroups.map(group => <div className="cms-field-group" key={group.title}>
-              <h3 className="cms-field-group__title">{group.title}</h3>
-              <div className="cms-fields">{group.keys.map(key => {
-                const field = fields.find(item => item.key === key)!;
-                const lang = field.key.endsWith('_bn') ? 'bn' : 'en';
-                const charCount = Array.from(draft[field.key]).length;
-                const overMax = Boolean(field.max && charCount > field.max);
-                const missingRequired = validationAttempted && !draft[field.key].trim();
-                const fieldInvalid = overMax || missingRequired;
-                const errorId = `cms-${field.key}-error`;
-                const countId = `cms-${field.key}-count`;
-                const describedBy = editing
-                  ? [field.max ? countId : null, fieldInvalid ? errorId : null].filter(Boolean).join(' ') || undefined
-                  : undefined;
-                return <div className="cms-field" key={field.key}>
-                  <div className="cms-field__header">
-                    {editing ? <label htmlFor={`cms-${field.key}`}>{field.label}</label> : <span className="cms-field__label">{field.label}</span>}
-                    {field.max && <small id={countId} className={overMax ? 'cms-field__counter--error' : undefined}>{charCount}/{field.max} characters</small>}
-                  </div>
-                  {editing ? (field.key.includes('description')
-                    ? <textarea id={`cms-${field.key}`} rows={2} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />
-                    : <input id={`cms-${field.key}`} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />)
-                    : <p className="cms-readonly-value" lang={lang}>{draft[field.key] || '—'}</p>}
-                  {editing && fieldInvalid && <small id={errorId} className="cms-field__error" role="alert">{overMax ? `Maximum ${field.max} characters allowed.` : 'This field is required.'}</small>}
-                </div>;
-              })}</div>
-            </div>)}</div>
+            {draft.service_code && (
+              <div className="cms-service-copy-bar">
+                <button
+                  type="button"
+                  className="cms-text-button cms-advanced-toggle"
+                  aria-expanded={serviceCopyOpen}
+                  aria-controls="cms-service-stored-text"
+                  onClick={() => setServiceCopyOpen(open => !open)}
+                >
+                  {serviceCopyOpen ? 'Hide service-specific stored text' : 'Service-specific stored text'}
+                </button>
+              </div>
+            )}
+            <div id="cms-service-stored-text" className="cms-field-groups" hidden={Boolean(draft.service_code) && !serviceCopyOpen}>
+              {fieldGroups.map(group => <div className="cms-field-group" key={group.title}>
+                <h3 className="cms-field-group__title">{group.title}</h3>
+                <div className="cms-fields">{group.keys.map(key => {
+                  const field = fields.find(item => item.key === key)!;
+                  const lang = field.key.endsWith('_bn') ? 'bn' : 'en';
+                  const charCount = Array.from(draft[field.key]).length;
+                  const overMax = Boolean(field.max && charCount > field.max);
+                  const missingRequired = validationAttempted && !draft[field.key].trim();
+                  const fieldInvalid = overMax || missingRequired;
+                  const errorId = `cms-${field.key}-error`;
+                  const countId = `cms-${field.key}-count`;
+                  const describedBy = editing
+                    ? [field.max ? countId : null, fieldInvalid ? errorId : null].filter(Boolean).join(' ') || undefined
+                    : undefined;
+                  return <div className="cms-field" key={field.key}>
+                    <div className="cms-field__header">
+                      {editing ? <label htmlFor={`cms-${field.key}`}>{field.label}</label> : <span className="cms-field__label">{field.label}</span>}
+                      {field.max && <small id={countId} className={overMax ? 'cms-field__counter--error' : undefined}>{charCount}/{field.max} characters</small>}
+                    </div>
+                    {editing ? (field.key.includes('description')
+                      ? <textarea id={`cms-${field.key}`} rows={2} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />
+                      : <input id={`cms-${field.key}`} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />)
+                      : <p className="cms-readonly-value" lang={lang}>{draft[field.key] || '—'}</p>}
+                    {editing && fieldInvalid && <small id={errorId} className="cms-field__error" role="alert">{overMax ? `Maximum ${field.max} characters allowed.` : 'This field is required.'}</small>}
+                  </div>;
+                })}</div>
+              </div>)}
+            </div>
+          </section>
+
+          {/* Settings Section (UX01: category & display order live in Settings, not before Artwork) */}
+          <section className="cms-workspace-section" hidden={sectionFilter !== 'all' && sectionFilter !== 'settings'} aria-label="Banner settings">
+            <div className="cms-section-header">
+              <h3>Banner settings</h3>
+            </div>
+            <div className="cms-meta-grid">
+              <div className="cms-order-field">
+                <div>{editing && draft.id !== 'intro' ? <label htmlFor="cms-banner-category">Banner category</label> : <span className="cms-order-field__label">Banner category</span>}<small>Choose a main banner or a linked tax service</small></div>
+                {editing && draft.id !== 'intro'
+                  ? <select id="cms-banner-category" disabled={busy} value={draft.service_code || ''} onChange={event => setDraft(current => current ? { ...current, service_code: event.target.value || null } : null)}>{bannerCategories.map(option => <option key={option.value} value={option.value}>{option.label}</option>)}</select>
+                  : <strong>{draft.id === 'intro' ? 'Main banner (fixed)' : formatServiceLabel(draft.service_code)}</strong>}
+              </div>
+              <div className="cms-order-field">
+                <div>{editing ? <label htmlFor="cms-banner-order">Display order</label> : <span className="cms-order-field__label">Display order</span>}<small>Position in the TaxPay banner list</small></div>
+                {editing
+                  ? <select id="cms-banner-order" disabled={busy} value={desiredPosition} onChange={event => setDesiredPosition(Number(event.target.value))}>{Array.from({ length: banners.length + (isNewBanner ? 1 : 0) }, (_, index) => <option value={index + 1} key={index + 1}>#{index + 1}</option>)}</select>
+                  : <strong>#{desiredPosition}</strong>}
+              </div>
+            </div>
           </section>
 
           </div>
@@ -1261,7 +1461,7 @@ export function ContentManagementPage() {
       </div>}
     {message && (!draft || tab === 'logo') && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
   </main>
-    {draft && <AppModal open={previewOpen} title={`Full banner preview — ${isDirty ? 'Unsaved banner preview' : 'Saved banner preview'}`}
+    {draft && <AppModal open={previewOpen} title={`Full banner preview — ${previewBadgeText}`}
       onClose={() => setPreviewOpen(false)} size="xxxl"
       footer={<button type="button" className="cms-primary" onClick={() => setPreviewOpen(false)}>Return to editor</button>}>
       <div className="cms-theme-preview-controls" role="group" aria-label="Banner preview settings">
@@ -1273,27 +1473,46 @@ export function ContentManagementPage() {
           aria-pressed={previewLanguage === lang} onClick={() => setPreviewLanguage(lang)}>
           {lang === 'en' ? 'English' : 'বাংলা'}
         </button>)}
+        <button type="button" aria-pressed={effectivePreviewMode === 'selected'} onClick={() => setPreviewSlideMode('selected')}>
+          Selected
+        </button>
+        {previewModel.publishedSlides.length > 0 && (
+          <button type="button" aria-pressed={effectivePreviewMode === 'published'} onClick={() => setPreviewSlideMode('published')}>
+            Published carousel ({previewModel.publishedSlides.length})
+          </button>
+        )}
+        {editing && (
+          <button type="button" aria-pressed={effectivePreviewMode === 'pending'} onClick={() => setPreviewSlideMode('pending')}>
+            Pending carousel ({previewModel.pendingSlides.length})
+          </button>
+        )}
         {previewDevice === 'desktop' && (
           <button type="button" aria-pressed={previewShowContext} onClick={() => setPreviewShowContext(curr => !curr)}>
             Page context
           </button>
         )}
       </div>
-      <BannerFullPreview
-        banner={draft}
-        imageSrc={previewImage}
-        fallbackImageSrc={originalImageUrl(defaultBannerImageId(draft.service_code))}
-        hasMobileImage={editing ? Boolean(mobileFile || draft.mobile_image_path) : Boolean(draft.mobile_image_path)}
-        device={previewDevice}
-        language={previewLanguage}
-        fixedCopy={fixedIntroCopy}
-        slides={previewSlides.length > 1 ? previewSlides : undefined}
-        activeSlideIndex={previewSlides.length > 1 ? previewSlideIndex : undefined}
-        onActiveSlideChange={previewSlides.length > 1 ? setPreviewSlideIndex : undefined}
-        showSurroundingContext={previewDevice === 'desktop' && previewShowContext}
-        centered={previewDevice === 'mobile'}
-      />
-      <p className="cms-palette-note">{isDirty ? 'Unsaved banner preview. ' : draft.published ? 'Saved banner preview. ' : 'Saved banner preview (currently unpublished). '}Image, text and colors become public only after Publish to TaxPay succeeds.</p>
+      {activePreviewRender && ('emptyMessage' in activePreviewRender ? (
+        <div className="cms-empty-state cms-preview-empty-pending" role="status">
+          <p>{activePreviewRender.emptyMessage}</p>
+        </div>
+      ) : (
+        <BannerFullPreview
+          banner={activePreviewRender.banner}
+          imageSrc={activePreviewRender.imageSrc}
+          fallbackImageSrc={activePreviewRender.fallbackImageSrc}
+          hasMobileImage={activePreviewRender.hasMobileImage}
+          device={previewDevice}
+          language={previewLanguage}
+          fixedCopy={activePreviewRender.fixedCopy}
+          slides={activePreviewRender.slides}
+          activeSlideIndex={activePreviewRender.activeSlideIndex}
+          onActiveSlideChange={activePreviewRender.onActiveSlideChange}
+          showSurroundingContext={previewDevice === 'desktop' && previewShowContext}
+          centered={previewDevice === 'mobile'}
+        />
+      ))}
+      <p className="cms-palette-note">{previewSummaryNote} Image, text and colors become public only after Publish to TaxPay succeeds.</p>
     </AppModal>}
     {deleteRequested && draft && <SConfirmModal
       title="Remove banner"
@@ -1320,6 +1539,7 @@ export function ContentManagementPage() {
       }}
     />}
     {cropTask && <ImageCropDialog key={`${cropTask.device}-${cropTask.file.name}-${cropTask.file.lastModified}`} file={cropTask.file}
+      variant="banner"
       title={`${cropTask.device} banner`} outputWidth={cropTask.device === 'desktop' ? 2172 : 768}
       outputHeight={cropTask.device === 'desktop' ? 724 : 520} onCancel={() => setCropTask(null)} onApply={cropped => {
         if (!draft) return;
@@ -1337,6 +1557,7 @@ export function ContentManagementPage() {
           setRawMobileFile(original);
         }
         setSlotImageError(curr => ({ ...curr, [device]: false }));
+        setSlotUploadError(curr => ({ ...curr, [device]: false }));
         setCropTask(null);
         setPreviewDevice(device);
 

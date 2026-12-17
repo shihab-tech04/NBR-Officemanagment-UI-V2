@@ -8,6 +8,7 @@ type ImageCropDialogProps = {
   title: string;
   outputWidth: number;
   outputHeight: number;
+  variant?: 'banner' | 'logo';
   onApply: (file: File) => void;
   onCancel: () => void;
 };
@@ -15,7 +16,7 @@ type ImageCropDialogProps = {
 const PREVIEW_WIDTH = 760;
 const clamp = (value: number) => Math.max(-1, Math.min(1, value));
 
-export function ImageCropDialog({ file, title, outputWidth, outputHeight, onApply, onCancel }: ImageCropDialogProps) {
+export function ImageCropDialog({ file, title, outputWidth, outputHeight, variant, onApply, onCancel }: ImageCropDialogProps) {
   const [bitmap, setBitmap] = useState<ImageBitmap | null>(null);
   const [zoom, setZoom] = useState(1);
   const [panX, setPanX] = useState(0);
@@ -29,7 +30,9 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
   const dragging = useRef<{ x: number; y: number; panX: number; panY: number } | null>(null);
   const aspect = outputWidth / outputHeight;
   const previewHeight = Math.round(PREVIEW_WIDTH / aspect);
-  const isBannerCrop = isBannerImageCrop(outputWidth, outputHeight);
+  const resolvedVariant: 'banner' | 'logo' = variant ?? (isBannerImageCrop(outputWidth, outputHeight) ? 'banner' : 'logo');
+  const isBannerMode = resolvedVariant === 'banner';
+  const isBannerCrop = isBannerMode && isBannerImageCrop(outputWidth, outputHeight);
   const isDesktopBannerCrop = isBannerCrop && aspect >= 2;
 
   useEffect(() => {
@@ -154,13 +157,17 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
       </div>
     </div>}
   >
-    <p className="cms-crop__instruction">
-      {isBannerCrop
-        ? (isDesktopBannerCrop
-          ? 'Drag the image to position the artwork. Keep key visuals on the right.'
-          : 'Drag the image to position the artwork. Keep key visuals in the lower area.')
-        : 'Drag the image to position the artwork.'}
-    </p>
+    {isBannerMode ? (
+      <p className="cms-crop__instruction">
+        {isBannerCrop
+          ? (isDesktopBannerCrop
+            ? 'Drag the image to position the artwork. Keep key visuals on the right.'
+            : 'Drag the image to position the artwork. Keep key visuals in the lower area.')
+          : 'Drag the image to position the artwork.'}
+      </p>
+    ) : (
+      <p className="cms-editor__note">Drag the image or use the sliders to choose what appears on TaxPay.</p>
+    )}
     <div className="cms-crop__stage">
       {bitmap ? (
         <div className="cms-crop__stage-frame">
@@ -186,27 +193,38 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
         <p>{error ? 'Image preview unavailable.' : 'Loading image…'}</p>
       )}
     </div>
-    <div className="cms-crop__primary-controls">
-      <label className="cms-crop__zoom-control">
-        Zoom
-        <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/>
-        <span>{Math.round(zoom * 100)}%</span>
-      </label>
-      <button
-        type="button"
-        className="cms-text-button cms-crop__advanced-toggle"
-        aria-expanded={advancedOpen}
-        aria-controls="cms-crop-advanced"
-        onClick={() => setAdvancedOpen(open => !open)}
-      >
-        {advancedOpen ? 'Hide advanced adjustments' : 'Advanced adjustments'}
-      </button>
-    </div>
-    <div id="cms-crop-advanced" className="cms-crop__controls cms-crop__controls--advanced" hidden={!advancedOpen}>
-      <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panX * 100)}%</span></label>
-      <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panY * 100)}%</span></label>
-      <label>Save as <select value={outputType} disabled={!bitmap || processing} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>
-    </div>
+    {isBannerMode ? (
+      <>
+        <div className="cms-crop__primary-controls">
+          <label className="cms-crop__zoom-control">
+            Zoom
+            <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/>
+            <span>{Math.round(zoom * 100)}%</span>
+          </label>
+          <button
+            type="button"
+            className="cms-text-button cms-crop__advanced-toggle"
+            aria-expanded={advancedOpen}
+            aria-controls="cms-crop-advanced"
+            onClick={() => setAdvancedOpen(open => !open)}
+          >
+            {advancedOpen ? 'Hide advanced adjustments' : 'Advanced adjustments'}
+          </button>
+        </div>
+        <div id="cms-crop-advanced" className="cms-crop__controls cms-crop__controls--advanced" hidden={!advancedOpen}>
+          <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panX * 100)}%</span></label>
+          <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panY * 100)}%</span></label>
+          <label>Save as <select value={outputType} disabled={!bitmap || processing} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>
+        </div>
+      </>
+    ) : (
+      <div className="cms-crop__controls">
+        <label>Zoom <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(zoom * 100)}%</span></label>
+        <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panX * 100)}%</span></label>
+        <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panY * 100)}%</span></label>
+        <label>Save as <select value={outputType} disabled={!bitmap || processing} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>
+      </div>
+    )}
     {error && <p className="cms-crop__error" role="alert">{error}</p>}
   </AppModal>;
 }
