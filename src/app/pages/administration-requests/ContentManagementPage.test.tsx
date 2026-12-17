@@ -1517,6 +1517,66 @@ describe('verified TaxPay banner CMS', () => {
     expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Local crop ready');
     expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Public image verified');
   });
+
+  it('avoids nested main landmarks, keeps .cms-page vertically scrollable inside the workspace shell, and resets scroll on banner switch', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles/content-management.css'), 'utf8');
+    expect(css).toMatch(/\.cms-page\s*\{[^}]*overflow-y:\s*auto;/s);
+    expect(css).toMatch(/\.cms-layout\s+\.cms-list\s+\.cms-list__items\s*\{[^}]*overflow-y:\s*auto;/s);
+
+    const { client } = makeClient(true);
+    deps.createClient.mockReturnValue(client);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    await screen.findByRole('button', { name: 'Edit banner' });
+    // MainContentArea already owns <main>; ContentManagementPage must not render a nested <main>
+    expect(container.querySelector('main')).toBeNull();
+    const cmsPage = container.querySelector('.cms-page') as HTMLDivElement;
+    expect(cmsPage).not.toBeNull();
+
+    const scrollToSpy = vi.fn();
+    cmsPage.scrollTo = scrollToSpy;
+    await user.click(screen.getByRole('button', { name: 'Add banner' }));
+    expect(scrollToSpy).toHaveBeenCalledWith({ top: 0 });
+  });
+
+  it('cleanly exits editing mode when cancelling a new banner draft on an empty catalog', async () => {
+    const emptyClient = {
+      auth: {
+        getSession: vi.fn(async () => ({ data: { session: { user: { id: 'verified-user' } } }, error: null })),
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+      },
+      from: vi.fn(() => ({
+        select: vi.fn(() => ({
+          order: vi.fn(() => ({
+            order: vi.fn(async () => ({ data: [], error: null })),
+          })),
+        })),
+      })),
+      storage: { from: vi.fn(() => ({ getPublicUrl: (p: string) => ({ data: { publicUrl: 'https://storage.test/' + p } }) })) },
+    };
+    deps.createClient.mockReturnValue(emptyClient);
+    deps.officeClient.mockReturnValue(emptyClient);
+    deps.verified.mockResolvedValue(true);
+    deps.bridge.mockImplementation(async (action: string) => (action === 'list-banners' ? { banners: [] } : {}));
+
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+
+    const addButtons = await screen.findAllByRole('button', { name: 'Add banner' });
+    await user.click(addButtons[0]);
+    expect(await screen.findByRole('heading', { name: 'New Banner' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save as unpublished' })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    expect(screen.queryByRole('heading', { name: 'New Banner' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Save as unpublished' })).not.toBeInTheDocument();
+    expect(screen.getByText('Select a banner or add a new banner to begin.')).toBeInTheDocument();
+  });
 });
 
 

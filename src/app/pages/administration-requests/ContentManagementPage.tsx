@@ -176,9 +176,18 @@ export function ContentManagementPage() {
   const [analyzingPalette, setAnalyzingPalette] = useState(false);
 
   // Refs that protect unsaved drafts across auth transitions, async reads & palette requests
+  const pageRef = useRef<HTMLDivElement>(null);
   const editingDraftIdRef = useRef<string | null>(null);
   const newDraftIdRef = useRef<string | null>(null);
   const analysisReqIdRef = useRef(0);
+
+  const scrollPageToTop = useCallback(() => {
+    pageRef.current?.scrollTo?.({ top: 0 });
+  }, []);
+
+  useEffect(() => {
+    scrollPageToTop();
+  }, [tab, scrollPageToTop]);
 
   useEffect(() => {
     editingDraftIdRef.current = editing && draft ? draft.id : null;
@@ -388,6 +397,7 @@ export function ContentManagementPage() {
     setValidationAttempted(false);
     setVersionConflict(null);
     setMessage('');
+    scrollPageToTop();
   }
 
   function update(key: TextKey, value: string) {
@@ -453,6 +463,18 @@ export function ContentManagementPage() {
       newDraftIdRef.current = null;
       setNewDraft(null);
       setSelectedId(banners[0]?.id || null);
+      setDesktopFile(null);
+      setMobileFile(null);
+      setRawDesktopFile(null);
+      setRawMobileFile(null);
+      setCropTask(null);
+      setSlotImageError({ desktop: false, mobile: false });
+      setSlotUploadError({ desktop: false, mobile: false });
+      setPreviewOpen(false);
+      setPreviewSlideMode(current => current === 'pending' ? 'selected' : current);
+      setEditing(false);
+      setAdvancedColorsOpen(false);
+      setServiceCopyOpen(false);
       setMessage('');
       return;
     }
@@ -921,6 +943,7 @@ export function ContentManagementPage() {
     setEditing(false);
     setValidationAttempted(false);
     setVersionConflict(null);
+    scrollPageToTop();
   }
 
   function requestSelectBanner(row: Banner) {
@@ -975,7 +998,7 @@ export function ContentManagementPage() {
         + ' The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.';
 
   return <>
-  <main className="cms-page" aria-hidden={hasOpenModal ? 'true' : undefined}>
+  <div ref={pageRef} className="cms-page" aria-hidden={hasOpenModal ? 'true' : undefined}>
     <header className="cms-page__heading">
       <div><h1>Content Management</h1><p>Manage TaxPay banners and published content.</p></div>
       <div className="cms-editor__header-actions">
@@ -1065,7 +1088,7 @@ export function ContentManagementPage() {
               {cms && loadError && <button type="button" className="cms-refresh-button" disabled={busy} onClick={() => { setInitialLoading(true); void refreshEditor(); }}><RefreshCcw size={15} aria-hidden="true"/> Retry</button>}
             </div>
           </section>
-          : <section className="cms-panel cms-editor" aria-label="Banner details">
+          : <section className={`cms-panel cms-editor${editing ? ' cms-editor--editing' : ''}`} aria-label="Banner details">
           <div className="cms-panel__heading">
             <div className="cms-editor__identity">
               <h2>{isNewBanner ? 'New Banner' : draft.heading_en || savedBanner?.heading_en || formatServiceLabel(draft.service_code)}</h2>
@@ -1469,7 +1492,7 @@ export function ContentManagementPage() {
         </section>}
       </div>}
     {message && (!draft || tab === 'logo') && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
-  </main>
+  </div>
     {draft && <AppModal open={previewOpen} title={`Full banner preview — ${previewBadgeText}`}
       onClose={() => setPreviewOpen(false)} size="xxxl"
       footer={<button type="button" className="cms-primary" onClick={() => setPreviewOpen(false)}>Return to editor</button>}>
