@@ -113,14 +113,16 @@ export function ContentManagementPage() {
   const [desiredPosition, setDesiredPosition] = useState(1);
   const [editing, setEditing] = useState(false);
   const [sectionFilter, setSectionFilter] = useState<SectionFilter>('artwork');
+  const [advancedColorsOpen, setAdvancedColorsOpen] = useState(false);
   const [validationFocus, setValidationFocus] = useState<string | null>(null);
   useEffect(() => {
     if (!validationFocus) return;
     document.getElementById(validationFocus)?.focus();
     setValidationFocus(null);
-  }, [validationFocus, sectionFilter]);
+  }, [validationFocus, sectionFilter, advancedColorsOpen]);
   function revealInvalidField(section: 'colors' | 'content', id: string) {
     setSectionFilter(current => current === 'all' ? current : section);
+    if (section === 'colors') setAdvancedColorsOpen(true);
     setValidationFocus(id);
   }
 
@@ -286,6 +288,7 @@ export function ContentManagementPage() {
       setRawMobileFile(null);
       setCropTask(null);
       setEditing(false);
+      setAdvancedColorsOpen(false);
       setManualPaletteOverride(false);
       setPaletteMode(initialPaletteMode(nextRow));
       setSlotImageError({ desktop: false, mobile: false });
@@ -340,6 +343,7 @@ export function ContentManagementPage() {
 
   function addBanner() {
     setSectionFilter('artwork');
+    setAdvancedColorsOpen(false);
     const id = `banner_${crypto.randomUUID().replace(/-/g, '').slice(0, 16)}`;
     const blank: Banner = {
       id, service_code: null, sort_order: banners.length, published: false,
@@ -440,6 +444,7 @@ export function ContentManagementPage() {
     setSlotImageError({ desktop: false, mobile: false });
     setPreviewOpen(false);
     setEditing(false);
+    setAdvancedColorsOpen(false);
     setMessage('');
   }
 
@@ -802,6 +807,7 @@ export function ContentManagementPage() {
 
   function executeSwitchBanner(row: Banner) {
     setSectionFilter('artwork');
+    setAdvancedColorsOpen(false);
     setMessage('');
     newDraftIdRef.current = null;
     editingDraftIdRef.current = null;
@@ -834,7 +840,7 @@ export function ContentManagementPage() {
   return <>
   <main className="cms-page" aria-hidden={hasOpenModal ? 'true' : undefined}>
     <header className="cms-page__heading">
-      <div><h1>Content Management</h1><p>Manage TaxPay banner images, order and bilingual content.</p></div>
+      <div><h1>Content Management</h1><p>Manage TaxPay banners and published content.</p></div>
       <div className="cms-editor__header-actions">
         <button type="button" className="cms-refresh-button" onClick={() => {
           void refreshEditor();
@@ -862,22 +868,29 @@ export function ContentManagementPage() {
             : !banners.length && !isNewBanner ? <div className="cms-empty-state"><p>No banners available yet.</p><button type="button" className="cms-add-button" disabled={busy} onClick={requestAddBanner}><Plus size={15} aria-hidden="true"/> Add banner</button></div>
             : null}
           {banners.map((row, index) => {
-            const hasDesk = Boolean(row.desktop_image_path);
-            const hasMob = Boolean(row.mobile_image_path);
-            const mediaNote = hasDesk && hasMob ? 'Desktop & Mobile artwork'
-              : hasDesk ? 'Desktop artwork (mobile uses fallback)'
-              : hasMob ? 'Mobile artwork'
-              : 'Default artwork';
+            const thumbSrc = imageUrl(row.desktop_image_path)
+              || imageUrl(row.mobile_image_path)
+              || originalImageUrl(defaultBannerImageId(row.service_code));
             return <button key={row.id} type="button" aria-current={selectedId === row.id ? 'true' : undefined} className={`cms-banner-item${selectedId === row.id ? ' is-selected' : ''}`} disabled={busy} onClick={() => requestSelectBanner(row)}>
+              <span className="cms-banner-item__thumb" style={row.background_color ? { backgroundColor: row.background_color } : undefined} aria-hidden="true">
+                {thumbSrc ? <img src={thumbSrc} alt="" /> : null}
+              </span>
               <span className="cms-banner-item__text">
                 <strong>{row.heading_en || '(Untitled banner)'}</strong>
-                <small>{formatServiceLabel(row.service_code)} · Serial {index + 1}</small>
-                <span className="cms-banner-item__meta">{mediaNote}</span>
+                <small>{row.published ? 'Published' : 'Unpublished'} · Position {index + 1}</small>
               </span>
-              <span className={`cms-status${row.published ? ' is-published' : ''}`}>{row.published ? 'Published' : 'Unpublished'}</span>
             </button>;
           })}
-          {isNewBanner && <div className="cms-banner-item is-selected"><span className="cms-banner-item__text"><strong>New banner</strong><small>Unsaved · Serial {desiredPosition}</small></span><span className="cms-status">Draft</span></div>}
+          {isNewBanner && <div className="cms-banner-item is-selected">
+            <span className="cms-banner-item__thumb" aria-hidden="true">
+              {desktopPreview ? <img src={desktopPreview} alt="" /> : null}
+            </span>
+            <span className="cms-banner-item__text">
+              <strong>New banner</strong>
+              <small>Position {desiredPosition}</small>
+            </span>
+            <span className="cms-status">Draft</span>
+          </div>}
         </section>
 
         {!draft ? <section className="cms-panel cms-editor" aria-label="Banner details">
@@ -888,16 +901,21 @@ export function ContentManagementPage() {
           </section>
           : <section className="cms-panel cms-editor" aria-label="Banner details">
           <div className="cms-panel__heading">
-            <div>
-              <h2>{isNewBanner ? 'New Banner' : draft.service_code ? 'Service Banner' : 'Main Banner'}</h2>
-              <p>{draft.heading_en || 'Set banner images and bilingual content'}</p>
+            <div className="cms-editor__identity">
+              <h2>{isNewBanner ? 'New Banner' : draft.heading_en || savedBanner?.heading_en || formatServiceLabel(draft.service_code)}</h2>
+              <p className="cms-editor__meta-line">
+                {isNewBanner
+                  ? `New draft · Position ${desiredPosition}`
+                  : `${draft.service_code ? 'Service banner' : 'Main banner'} · Position ${desiredPosition}${editing && savedBanner && draft.published !== savedBanner.published ? ` · Pending visibility: ${draft.published ? 'Published' : 'Unpublished'}` : ''}`}
+              </p>
             </div>
             <div className="cms-editor__header-actions">
               {isDirty && <span className="cms-editor__dirty" role="status">Unsaved changes</span>}
+              {editing && <span className="cms-editing-badge">Editing</span>}
               {!isNewBanner && (
                 <>
                   <span className={`cms-status${(savedBanner?.published ?? draft.published) ? ' is-published' : ''}`}>{(savedBanner?.published ?? draft.published) ? 'Published' : 'Unpublished'}</span>
-                  <span className="cms-status">v{draft.version}</span>
+                  <span className="cms-version-tag">v{draft.version}</span>
                 </>
               )}
               <button type="button" className="cms-edit-button" onClick={() => setPreviewOpen(true)}><Eye size={16} aria-hidden="true"/> Full banner preview</button>
@@ -912,7 +930,10 @@ export function ContentManagementPage() {
             <div className="cms-integrated-preview__bar">
               <div className="cms-integrated-preview__title">
                 <h3>Banner preview</h3>
-                {isDirty ? <span className="cms-slot-badge cms-slot-badge--pending">Includes unsaved draft</span> : <span className="cms-slot-badge">Saved version</span>}
+                <span className={`cms-slot-badge${isDirty ? ' cms-slot-badge--pending' : ''}`}>
+                  {isDirty ? 'Unsaved banner preview' : 'Saved banner preview'}
+                </span>
+                {!draft.published && <span className="cms-slot-badge">Unpublished</span>}
               </div>
               <div className="cms-integrated-preview__controls">
                 <div className="cms-segmented" role="group" aria-label="Preview viewport">
@@ -951,8 +972,10 @@ export function ContentManagementPage() {
               onActiveSlideChange={previewSlideMode === 'sequence' ? setPreviewSlideIndex : undefined}
               centered
             />
-            <p className="cms-editor__note">{isDirty ? 'Preview only — changes are not public yet.' : 'Preview of the saved banner.'} The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.</p>
-            <p className="cms-editor__note">{previewSlideMode === 'sequence' ? 'Catalog preview includes unpublished banners.' : 'Service slides use the main banner text with their own artwork and colors.'}</p>
+            <p className="cms-editor__note">{isDirty ? 'Unsaved banner preview — changes are not public yet.' : draft.published ? 'Saved banner preview of the published TaxPay banner.' : 'Saved banner preview — currently unpublished.'} The public Home 2 carousel keeps the main banner’s heading, description and Pay Income Tax label, plus the Other Tax label, fixed.</p>
+            {previewSlideMode === 'sequence' && (
+              <p className="cms-editor__note">Carousel preview includes {banners.length - publishedCount > 0 || isNewBanner ? 'unpublished banners in display order.' : 'published banners in display order.'}</p>
+            )}
           </aside>
 
           <div className="cms-banner-fields">
@@ -964,7 +987,7 @@ export function ContentManagementPage() {
                 : <strong>{draft.id === 'intro' ? 'Main banner (fixed)' : formatServiceLabel(draft.service_code)}</strong>}
             </div>
             <div className="cms-order-field">
-              <div>{editing ? <label htmlFor="cms-banner-order">Banner serial</label> : <span className="cms-order-field__label">Banner serial</span>}<small>Published order in TaxPay</small></div>
+              <div>{editing ? <label htmlFor="cms-banner-order">Display order</label> : <span className="cms-order-field__label">Display order</span>}<small>Position in the TaxPay banner list</small></div>
               {editing
                 ? <select id="cms-banner-order" disabled={busy} value={desiredPosition} onChange={event => setDesiredPosition(Number(event.target.value))}>{Array.from({ length: banners.length + (isNewBanner ? 1 : 0) }, (_, index) => <option value={index + 1} key={index + 1}>#{index + 1}</option>)}</select>
                 : <strong>#{desiredPosition}</strong>}
@@ -996,7 +1019,7 @@ export function ContentManagementPage() {
             <div className="cms-section-header">
               <h3>Banner images</h3>
             </div>
-            <p className="cms-editor__note cms-artwork-help">Choose the desktop image first. A separate mobile image is optional; otherwise TaxPay uses the desktop artwork.</p>
+            <p className="cms-editor__note cms-artwork-help">Choose the desktop image first. Mobile artwork is optional; if omitted, TaxPay uses the desktop artwork.</p>
             <div className="cms-image-grid">
               {(['desktop', 'mobile'] as const).map(device => {
                 const path = device === 'desktop' ? draft.desktop_image_path : draft.mobile_image_path;
@@ -1009,23 +1032,25 @@ export function ContentManagementPage() {
 
                 const hasPending = Boolean(file);
                 const hasDedicatedSaved = Boolean(path);
+                const isCropping = cropTask?.device === device;
                 const isMobileFallbackToDesktop = device === 'mobile' && !hasPending && !hasDedicatedSaved && Boolean(desktopFile || draft.desktop_image_path);
                 const isFailed = slotImageError[device];
 
-                const badgeText = isFailed ? 'Image unavailable'
-                  : hasPending ? 'Pending crop'
-                  : hasDedicatedSaved ? 'Dedicated artwork'
-                  : isMobileFallbackToDesktop ? 'Desktop fallback'
+                const badgeText = isFailed ? 'Upload failed'
+                  : isCropping ? 'Cropping…'
+                  : busy && hasPending ? 'Uploading…'
+                  : hasPending ? 'Ready to publish'
+                  : hasDedicatedSaved ? 'Image verified'
+                  : isMobileFallbackToDesktop ? 'Using desktop artwork'
                   : 'Default artwork';
                 const badgeClass = isFailed ? 'cms-slot-badge cms-slot-badge--error'
-                  : hasPending ? 'cms-slot-badge cms-slot-badge--pending'
+                  : isCropping || hasPending ? 'cms-slot-badge cms-slot-badge--pending'
                   : hasDedicatedSaved ? 'cms-slot-badge cms-slot-badge--ready'
-                  : isMobileFallbackToDesktop ? 'cms-slot-badge cms-slot-badge--fallback'
                   : 'cms-slot-badge';
 
                 return <div className={`cms-upload cms-upload--${device}`} key={device}>
                   <div className="cms-upload__header">
-                    <h4>{device === 'desktop' ? 'Desktop image' : 'Mobile image'}</h4>
+                    <h4>{device === 'desktop' ? 'Desktop artwork' : 'Mobile artwork'}</h4>
                     <span className={badgeClass}>{badgeText}</span>
                   </div>
                   <div className="cms-upload__frame">
@@ -1056,8 +1081,9 @@ export function ContentManagementPage() {
                     )}
                   </div>
                   {editing && file && <p className="cms-upload__status-note">Cropped image ready: {file.name}</p>}
+                  {!file && isMobileFallbackToDesktop && <p className="cms-upload__status-note">Using desktop artwork.</p>}
                   {editing && <div className="cms-upload-actions">
-                    <label className="cms-upload-label"><UploadCloud size={16} aria-hidden="true"/> Upload / replace
+                    <label className="cms-upload-label"><UploadCloud size={16} aria-hidden="true"/> {hasDedicatedSaved || file ? 'Replace image' : 'Upload image'}
                       <input type="file" accept={IMAGE_FILE_ACCEPT} disabled={busy} onChange={event => {
                         const picked = event.target.files?.[0];
                         event.target.value = '';
@@ -1112,30 +1138,68 @@ export function ContentManagementPage() {
               : manualPaletteOverride
                 ? 'Manual color adjustments are active and stay protected during artwork crops unless you select Match colors to current image.'
                 : hasImagePalette
-                  ? 'These four colors match the banner artwork. Adjust any swatch before publishing; colors are saved with this banner.'
+                  ? 'Automatic image-matched colors adapt text contrast and borders to this banner artwork.'
                   : 'Using the existing TaxPay service colors. Upload and apply an image crop to generate matching colors automatically.'}</p>
-            {hasImagePalette && <div className="cms-palette-samples">
-              {PALETTE_KEYS.map(key => {
-                const label = ({background_color:'Light background',heading_color:'Dark heading',body_color:'Dark body',outline_color:'Outlined button'} as const)[key];
-                const rawHex = draft[key] || '';
-                const colorInputValue = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex : '#FFFFFF';
-                return <div className="cms-palette-sample" key={key}>
-                  {editing ? <input type="color" className="cms-palette-sample__color" aria-label={label+' color'}
-                    value={colorInputValue} disabled={busy || analyzingPalette}
-                    onChange={event => updatePaletteColor(key, event.target.value)} /> :
-                    <span className="cms-palette-sample__color" style={{backgroundColor:colorInputValue}}/>}
-                  <span className="cms-palette-sample__details">
-                    {editing ? <><label htmlFor={`cms-palette-${key}`}>{label}</label><input id={`cms-palette-${key}`} type="text" className="cms-palette-hex" aria-label={`${label} hex`} maxLength={7} disabled={busy || analyzingPalette} value={rawHex} placeholder="#FFFFFF" onChange={event => updatePaletteColor(key, event.target.value)} /></>
-                      : <><span className="cms-palette-sample__label">{label}</span><code>{rawHex}</code></>}
-                  </span>
-                </div>;
-              })}
-            </div>}
+            {hasImagePalette && (
+              <div className="cms-palette-summary" role="group" aria-label="Active banner color summary">
+                {PALETTE_KEYS.map(key => {
+                  const label = ({background_color:'Light background',heading_color:'Dark heading',body_color:'Dark body',outline_color:'Outlined button'} as const)[key];
+                  const rawHex = draft[key] || '';
+                  const swatchColor = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex : '#FFFFFF';
+                  return (
+                    <div className="cms-palette-swatch" key={key}>
+                      <span className="cms-palette-swatch__dot" style={{ backgroundColor: swatchColor }} aria-hidden="true" />
+                      <span className="cms-palette-swatch__text">
+                        <strong>{label}</strong>
+                        <code>{rawHex || '—'}</code>
+                      </span>
+                    </div>
+                  );
+                })}
+              </div>
+            )}
+            {editing && hasImagePalette && (
+              <>
+                <div className="cms-palette-advanced-bar">
+                  <button
+                    type="button"
+                    className="cms-text-button cms-advanced-toggle"
+                    aria-expanded={advancedColorsOpen}
+                    aria-controls="cms-advanced-colors"
+                    onClick={() => setAdvancedColorsOpen(open => !open)}
+                  >
+                    {advancedColorsOpen ? 'Hide advanced colors' : 'Advanced colors'}
+                  </button>
+                </div>
+                <div id="cms-advanced-colors" className="cms-palette-samples cms-advanced-panel" hidden={!advancedColorsOpen}>
+                  {PALETTE_KEYS.map(key => {
+                    const label = ({background_color:'Light background',heading_color:'Dark heading',body_color:'Dark body',outline_color:'Outlined button'} as const)[key];
+                    const rawHex = draft[key] || '';
+                    const colorInputValue = /^#[0-9A-Fa-f]{6}$/.test(rawHex) ? rawHex : '#FFFFFF';
+                    return <div className="cms-palette-sample" key={key}>
+                      <input type="color" className="cms-palette-sample__color" aria-label={label+' color'}
+                        value={colorInputValue} disabled={busy || analyzingPalette}
+                        onChange={event => updatePaletteColor(key, event.target.value)} />
+                      <span className="cms-palette-sample__details">
+                        <label htmlFor={`cms-palette-${key}`}>{label}</label>
+                        <input id={`cms-palette-${key}`} type="text" className="cms-palette-hex" aria-label={`${label} hex`} maxLength={7} disabled={busy || analyzingPalette} value={rawHex} placeholder="#FFFFFF" onChange={event => updatePaletteColor(key, event.target.value)} />
+                      </span>
+                    </div>;
+                  })}
+                </div>
+              </>
+            )}
             {hasImagePalette && validateBannerPalette(draft) && <p className="cms-crop__error" role="alert">{validateBannerPalette(draft)}</p>}
           </section>
 
           {/* Bilingual Content Section */}
           <section className="cms-workspace-section" hidden={sectionFilter !== 'all' && sectionFilter !== 'content'} aria-label="Bilingual content">
+            <p className="cms-editor__note cms-content-context-note">
+              {draft.service_code
+                ? 'The public Home 2 carousel displays the Main banner’s heading, description, and action labels alongside this service banner’s artwork and colors. The fields below remain stored for this service record.'
+                : 'Main banner copy controls the shared public Home 2 carousel heading, description, and primary action label across artwork slides.'}
+            </p>
+            {draft.service_code && <p className="cms-content-secondary-label">Service-specific stored text</p>}
             <div className="cms-field-groups">{fieldGroups.map(group => <div className="cms-field-group" key={group.title}>
               <h3 className="cms-field-group__title">{group.title}</h3>
               <div className="cms-fields">{group.keys.map(key => {
@@ -1151,12 +1215,14 @@ export function ContentManagementPage() {
                   ? [field.max ? countId : null, fieldInvalid ? errorId : null].filter(Boolean).join(' ') || undefined
                   : undefined;
                 return <div className="cms-field" key={field.key}>
-                  {editing ? <label htmlFor={`cms-${field.key}`}>{field.label}</label> : <span className="cms-field__label">{field.label}</span>}
+                  <div className="cms-field__header">
+                    {editing ? <label htmlFor={`cms-${field.key}`}>{field.label}</label> : <span className="cms-field__label">{field.label}</span>}
+                    {field.max && <small id={countId} className={overMax ? 'cms-field__counter--error' : undefined}>{charCount}/{field.max} characters</small>}
+                  </div>
                   {editing ? (field.key.includes('description')
                     ? <textarea id={`cms-${field.key}`} rows={2} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />
                     : <input id={`cms-${field.key}`} maxLength={field.max} lang={lang} disabled={busy} aria-invalid={fieldInvalid ? 'true' : undefined} aria-describedby={describedBy} value={draft[field.key]} onChange={event => update(field.key, event.target.value)} />)
                     : <p className="cms-readonly-value" lang={lang}>{draft[field.key] || '—'}</p>}
-                  {field.max && <small id={countId} className={overMax ? 'cms-field__counter--error' : undefined}>{charCount}/{field.max} characters</small>}
                   {editing && fieldInvalid && <small id={errorId} className="cms-field__error" role="alert">{overMax ? `Maximum ${field.max} characters allowed.` : 'This field is required.'}</small>}
                 </div>;
               })}</div>
@@ -1166,7 +1232,7 @@ export function ContentManagementPage() {
           </div>
           </div>
           {editing && authState !== 'authorized' && <p role="status" className="cms-editor__note">
-             This is an unpublished preview. Publish to TaxPay uses your current Office
+             This is an unpublished preview. {draft.published ? 'Publish to TaxPay' : 'Save as unpublished'} uses your current Office
              session. Your edits and cropped images remain here if publishing fails.
            </p>}
 
@@ -1176,20 +1242,26 @@ export function ContentManagementPage() {
                 <span>Visibility after saving</span>
                 <button type="button" role="switch" aria-label="Publish banner" aria-checked={draft.published} className={`cms-switch${draft.published ? ' is-on' : ''}`} disabled={busy || draft.id === 'intro' || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDraft(current => current ? { ...current, published: !current.published } : null)}><span/></button>
                 <strong>{draft.published ? 'Published' : 'Unpublished'}</strong>
+                <small className="cms-actions__save-state">{isDirty ? 'Unsaved draft' : 'Saved state'}</small>
                 {draft.id === 'intro' ? <small>Main banner stays published.</small> : (Boolean(savedBanner?.published) && publishedCount <= 1) ? <small>At least one published banner is required.</small> : null}
               </div>
-              {!isNewBanner && draft.id !== 'intro' && <button type="button" className="cms-danger" disabled={busy || versionConflict?.bannerId === draft.id || banners.length <= 1 || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDeleteRequested(true)}><Trash2 size={16} aria-hidden="true"/> Remove banner</button>}
             </div>
             <div className="cms-actions__main">
-              <button type="button" className="cms-primary" disabled={busy || analyzingPalette || versionConflict?.bannerId === draft.id} onClick={publish}><Save size={16} aria-hidden="true"/> {busy ? 'Publishing…' : versionConflict?.bannerId === draft.id ? 'Refresh before publishing' : 'Publish to TaxPay'}</button>
               <button type="button" disabled={busy} onClick={cancelEdit}>Cancel</button>
+              <button type="button" className="cms-primary" disabled={busy || analyzingPalette || versionConflict?.bannerId === draft.id} onClick={publish}><Save size={16} aria-hidden="true"/> {busy ? (draft.published ? 'Publishing…' : 'Saving…') : versionConflict?.bannerId === draft.id ? (draft.published ? 'Refresh before publishing' : 'Refresh before saving') : (draft.published ? 'Publish to TaxPay' : 'Save as unpublished')}</button>
             </div>
           </div>}
+          {editing && !isNewBanner && draft.id !== 'intro' && (
+            <div className="cms-actions__danger">
+              <span>Permanently delete this banner from shared SQL and public TaxPay.</span>
+              <button type="button" className="cms-danger" disabled={busy || versionConflict?.bannerId === draft.id || banners.length <= 1 || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDeleteRequested(true)}><Trash2 size={16} aria-hidden="true"/> Remove banner</button>
+            </div>
+          )}
         </section>}
       </div>}
     {message && (!draft || tab === 'logo') && <p className={`cms-message${messageTone}`} role={messageTone === ' cms-message--error' ? 'alert' : 'status'}>{message}</p>}
   </main>
-    {draft && <AppModal open={previewOpen} title="Full banner preview — preview only"
+    {draft && <AppModal open={previewOpen} title={`Full banner preview — ${isDirty ? 'Unsaved banner preview' : 'Saved banner preview'}`}
       onClose={() => setPreviewOpen(false)} size="xxxl"
       footer={<button type="button" className="cms-primary" onClick={() => setPreviewOpen(false)}>Return to editor</button>}>
       <div className="cms-theme-preview-controls" role="group" aria-label="Banner preview settings">
@@ -1221,7 +1293,7 @@ export function ContentManagementPage() {
         showSurroundingContext={previewDevice === 'desktop' && previewShowContext}
         centered={previewDevice === 'mobile'}
       />
-      <p className="cms-palette-note">Preview only. Image, text and colors become public only after Publish to TaxPay succeeds.</p>
+      <p className="cms-palette-note">{isDirty ? 'Unsaved banner preview. ' : draft.published ? 'Saved banner preview. ' : 'Saved banner preview (currently unpublished). '}Image, text and colors become public only after Publish to TaxPay succeeds.</p>
     </AppModal>}
     {deleteRequested && draft && <SConfirmModal
       title="Remove banner"

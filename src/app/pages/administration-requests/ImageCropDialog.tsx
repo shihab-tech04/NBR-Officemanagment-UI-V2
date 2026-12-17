@@ -21,6 +21,7 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
   const [panX, setPanX] = useState(0);
   const [panY, setPanY] = useState(0);
   const [outputType, setOutputType] = useState<'image/png'|'image/jpeg'>(file.type === 'image/jpeg' ? 'image/jpeg' : 'image/png');
+  const [advancedOpen, setAdvancedOpen] = useState(false);
   const manuallySelectedFormat = useRef(false);
   const [error, setError] = useState('');
   const [processing, setProcessing] = useState(false);
@@ -153,7 +154,13 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
       </div>
     </div>}
   >
-    {isBannerCrop ? <div className="cms-banner-crop-intro"><strong>Position your artwork</strong><p className="cms-editor__note">{isDesktopBannerCrop ? 'Keep important artwork on the right and leave room for text on the left.' : 'Keep important artwork toward the lower part of the image.'} Drag to reposition, or use the sliders below. Apply crop updates the preview only.</p></div> : <p className="cms-editor__note">Drag the image or use the sliders to choose what appears on TaxPay.</p>}
+    <p className="cms-crop__instruction">
+      {isBannerCrop
+        ? (isDesktopBannerCrop
+          ? 'Drag the image to position the artwork. Keep key visuals on the right.'
+          : 'Drag the image to position the artwork. Keep key visuals in the lower area.')
+        : 'Drag the image to position the artwork.'}
+    </p>
     <div className="cms-crop__stage">
       {bitmap ? (
         <div className="cms-crop__stage-frame">
@@ -167,20 +174,35 @@ export function ImageCropDialog({ file, title, outputWidth, outputHeight, onAppl
               aria-hidden="true"
             >
               <div className="cms-crop__guide-blend">
-                <span>{isDesktopBannerCrop ? 'Text & blend surface' : 'Upper text blend'}</span>
+                <span>Text area</span>
               </div>
               <div className="cms-crop__guide-safe">
-                <span>{isDesktopBannerCrop ? 'Primary visible artwork' : 'Primary mobile artwork'}</span>
+                <span>Artwork area</span>
               </div>
             </div>
           )}
         </div>
       ) : (
-        <p>{error ? 'Image preview unavailable.' : 'Loading image preview…'}</p>
+        <p>{error ? 'Image preview unavailable.' : 'Loading image…'}</p>
       )}
     </div>
-    <div className="cms-crop__controls">
-      <label>Zoom <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(zoom * 100)}%</span></label>
+    <div className="cms-crop__primary-controls">
+      <label className="cms-crop__zoom-control">
+        Zoom
+        <input type="range" min="1" max="3" step="0.05" value={zoom} onChange={event => setZoom(Number(event.target.value))} disabled={!bitmap || processing}/>
+        <span>{Math.round(zoom * 100)}%</span>
+      </label>
+      <button
+        type="button"
+        className="cms-text-button cms-crop__advanced-toggle"
+        aria-expanded={advancedOpen}
+        aria-controls="cms-crop-advanced"
+        onClick={() => setAdvancedOpen(open => !open)}
+      >
+        {advancedOpen ? 'Hide advanced adjustments' : 'Advanced adjustments'}
+      </button>
+    </div>
+    <div id="cms-crop-advanced" className="cms-crop__controls cms-crop__controls--advanced" hidden={!advancedOpen}>
       <label>Horizontal <input type="range" min="-1" max="1" step="0.01" value={panX} onChange={event => setPanX(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panX * 100)}%</span></label>
       <label>Vertical <input type="range" min="-1" max="1" step="0.01" value={panY} onChange={event => setPanY(Number(event.target.value))} disabled={!bitmap || processing}/><span>{Math.round(panY * 100)}%</span></label>
       <label>Save as <select value={outputType} disabled={!bitmap || processing} onChange={event => { manuallySelectedFormat.current = true; setOutputType(event.target.value as 'image/png'|'image/jpeg'); }}><option value="image/png">PNG</option><option value="image/jpeg">JPG / JPEG</option></select></label>

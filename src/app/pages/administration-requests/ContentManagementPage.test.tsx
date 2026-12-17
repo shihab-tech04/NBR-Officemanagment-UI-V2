@@ -101,8 +101,9 @@ function makeClient(authorized: boolean, hasSession = authorized, options: { rej
       for (const device of ['desktop','mobile']) if (files[device]) {
         changes[device+'_image_path'] = 'banners/'+changes.id+'/'+device+'-00000000-0000-4000-8000-000000000001.png';
       }
-      const saved = { ...banners[0], ...changes,version:Number(banners[0].version)+1 };
-      if (!options.staleReadback) banners[0] = saved;
+      const targetIndex = Math.max(0, banners.findIndex(b => b.id === changes.id));
+      const saved = { ...banners[targetIndex], ...changes, version: Number(banners[targetIndex].version) + 1 };
+      if (!options.staleReadback) banners[targetIndex] = saved;
       return { banner: saved };
     }
     if (action === 'delete-banner') {
@@ -604,6 +605,7 @@ describe('verified TaxPay banner CMS', () => {
       'Unpublished mobile banner preview. Pay tax. Choose and pay. Actions shown: Pay Income Tax; Other Tax.',
     );
     await user.click(screen.getByRole('button', { name: 'Return to editor' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced colors' }));
     expect(screen.getByLabelText('Light background color')).toHaveValue('#eaf2ff');
     expect(screen.getByLabelText('Dark heading color')).toHaveValue('#1e4484');
     expect(deps.bridge).not.toHaveBeenCalledWith('publish-banner',expect.anything(),expect.anything());
@@ -841,6 +843,7 @@ describe('verified TaxPay banner CMS', () => {
     expect(headingEn).toHaveAttribute('aria-invalid', 'true');
 
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced colors' }));
     const hexInput = screen.getByLabelText('Light background hex');
     expect(hexInput).toHaveValue('#EAF2FF');
     await user.clear(hexInput);
@@ -902,8 +905,8 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.selectOptions(screen.getByLabelText('Banner category'), 'TRAVEL_TAX');
     expect(screen.getByLabelText('Banner category')).toHaveValue('TRAVEL_TAX');
-    await user.selectOptions(screen.getByLabelText('Banner serial'), '1');
-    expect(screen.getByLabelText('Banner serial')).toHaveValue('1');
+    await user.selectOptions(screen.getByLabelText('Display order'), '1');
+    expect(screen.getByLabelText('Display order')).toHaveValue('1');
     const publishSwitch = screen.getByRole('switch', { name: 'Publish banner' });
     expect(publishSwitch).toBeEnabled();
     await user.click(publishSwitch);
@@ -1024,12 +1027,17 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name: 'Edit banner' }));
     await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced colors' }));
     const hexInput = screen.getByLabelText('Light background hex');
     await user.clear(hexInput);
     await user.type(hexInput, '#123');
     expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforeEdit);
 
-    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    // Collapse Advanced colors to verify save validation automatically re-opens and focuses invalid hex
+    await user.click(screen.getByRole('button', { name: 'Hide advanced colors' }));
+    expect(hexInput).not.toBeVisible();
+    await user.click(screen.getByRole('button', { name: 'Save as unpublished' }));
+    expect(hexInput).toBeVisible();
     expect(hexInput).toHaveFocus();
     expect(await screen.findByText(/^Not published: All four banner colors must be valid six-digit hex values/)).toHaveClass('cms-message--error');
     expect(deps.bridge.mock.calls.length).toBe(bridgeCallsBeforeEdit);
@@ -1122,9 +1130,9 @@ describe('verified TaxPay banner CMS', () => {
     const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
     await user.upload(input, new File([new Uint8Array(128)], 'desk-only.png', { type: 'image/png' }));
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
-    // Desktop pending crop & Mobile has no dedicated image -> Mobile shows Desktop fallback badge
-    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Pending crop');
-    expect(container.querySelector('.cms-upload--mobile')).toHaveTextContent('Desktop fallback');
+    // Desktop ready to publish & Mobile has no dedicated image -> Mobile shows Using desktop artwork
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Ready to publish');
+    expect(container.querySelector('.cms-upload--mobile')).toHaveTextContent('Using desktop artwork');
 
     await user.click(screen.getByRole('button', { name: 'Colors' }));
     expect(container.querySelector('[aria-label="Artwork management"]')).toHaveAttribute('hidden');
@@ -1144,6 +1152,7 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
     await user.click(screen.getByRole('button', { name: 'All sections' }));
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced colors' }));
     const bgHex = screen.getByLabelText('Light background hex');
     await user.clear(bgHex);
     await user.type(bgHex, '#F0F7FF');
@@ -1199,6 +1208,7 @@ describe('verified TaxPay banner CMS', () => {
     await user.clear(heading);
     await user.type(heading, 'Reselect must keep this draft');
     await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    await user.click(screen.getByRole('button', { name: 'Advanced colors' }));
     const bgHex = screen.getByLabelText('Light background hex');
     await user.clear(bgHex);
     await user.type(bgHex, '#F2F6FC');
@@ -1237,8 +1247,54 @@ describe('verified TaxPay banner CMS', () => {
     expect(await screen.findByRole('heading', { name: 'Discard unsaved changes?' })).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Discard changes' }));
     expect(serviceBtn).toHaveAttribute('aria-current', 'true');
-    expect(screen.getByRole('heading', { name: 'Service Banner' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Withholding tax banner' })).toBeInTheDocument();
     expect(mutationsBefore()).toBe(0);
+  });
+
+  it('provides compact thumbnail catalog items, Saved/Unsaved preview labels, Save as unpublished CTA, Main vs Service copy clarity, and compact palette swatches', async () => {
+    const { client, publicClient } = makeClient(true, true, { extraBanner: true });
+    deps.createClient.mockReturnValueOnce(client).mockReturnValueOnce(publicClient);
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    expect(await screen.findByText('Manage TaxPay banners and published content.')).toBeInTheDocument();
+    const serviceBtn = screen.getByRole('button', { name: /Withholding tax banner/ });
+    expect(serviceBtn).toHaveTextContent('Unpublished · Position 2');
+    expect(serviceBtn).not.toHaveTextContent('Desktop artwork (mobile uses fallback)');
+    expect(serviceBtn.querySelector('.cms-banner-item__thumb img')).toBeInTheDocument();
+
+    expect(screen.getByText('Saved banner preview')).toBeInTheDocument();
+    await user.click(serviceBtn);
+    expect(screen.getByRole('heading', { name: 'Withholding tax banner' })).toBeInTheDocument();
+    expect(screen.getByText('Service banner · Position 2')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Edit banner' }));
+    expect(screen.queryByRole('button', { name: 'Edit banner' })).not.toBeInTheDocument();
+    expect(screen.getByText('Editing')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Save as unpublished' })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Publish to TaxPay' })).not.toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Content' }));
+    expect(screen.getByText('Service-specific stored text')).toBeInTheDocument();
+    const headingInput = screen.getByLabelText('Desktop heading · English');
+    await user.clear(headingInput);
+    await user.type(headingInput, 'Saved draft headline');
+    expect(screen.getByText('Unsaved banner preview')).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: 'Colors' }));
+    await user.click(screen.getByRole('button', { name: 'Use safe blue colors' }));
+    expect(screen.getByRole('group', { name: 'Active banner color summary' })).toBeVisible();
+    expect(screen.getByLabelText('Light background hex')).not.toBeVisible();
+
+    await user.click(screen.getByRole('button', { name: 'Save as unpublished' }));
+    await waitFor(() => expect(deps.bridge).toHaveBeenCalledWith(
+      'publish-banner',
+      expect.objectContaining({ banner: expect.stringContaining('"published":false') }),
+      expect.anything(),
+    ));
+    expect(await screen.findByText(/Saved to SQL; banner remains unpublished\./)).toBeInTheDocument();
+    expect(container.querySelector('.cms-actions__danger')).not.toBeInTheDocument();
   });
 });
 

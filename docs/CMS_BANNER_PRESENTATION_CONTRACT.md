@@ -35,3 +35,21 @@ All previews render at fixed reference widths with content-driven vertical expan
   - Desktop/Tablet: Edge `30×30px` frosted circular arrows inside `44×44px` hit areas appear on hover or keyboard focus without permanent pagination dots or slide counters.
   - Mobile: Horizontal swipe-first interaction plus an accessible non-swipe control bar positioned cleanly outside the artwork frame.
 - **Non-transactional guarantee:** Preview payment action buttons are inert visual elements (`aria-hidden="true"` `<span>` inside `role="img"`); carousel navigation controls sit cleanly outside `role="img"` and never trigger payment routes or SQL writes.
+
+## 5. Banner CMS UX Rework (REV01 FINAL) — Checkpoint
+
+- **Base Source:** `NBR-Officemanagment-UI-V2` PR #333 (`97fb658f`) + compact Taxpayer V1 Rev03 preview contract (`nbr-taxpay@a9b7e70c4e55bde1cd234008c4d86af2a03c4fa3`).
+- **Modified CMS Files:**
+  - `src/app/pages/administration-requests/ContentManagementPage.tsx` (compact thumbnail banner library, `Editing` state pill, `Display order`, Artwork default section, `Desktop artwork` / `Mobile artwork` + `Upload image` / `Replace image`, `Using desktop artwork` neutral state, 4-swatch `.cms-palette-summary` + `Advanced colors` disclosure, Main vs. Service copy clarity + inline `{charCount}/{max} characters`, `Saved banner preview` / `Unsaved banner preview`, sticky action bar with dynamic `Publish to TaxPay` / `Save as unpublished` and separate `.cms-actions__danger` strip)
+  - `src/app/pages/administration-requests/ImageCropDialog.tsx` (`Text area` / `Artwork area` positioning guides, primary Zoom slider, `Advanced adjustments` disclosure for Horizontal / Vertical / PNG-JPEG format)
+  - `src/styles/content-management.css` (CSS container queries on `.cms-page` and `.cms-editor` enabling ~20:40:40 three-area desktop workspace at `1440px+` with sidebars open and graceful narrow/mobile stacking)
+  - `src/app/pages/administration-requests/ContentManagementPage.test.tsx`, `src/app/pages/administration-requests/ImageCropDialog.test.tsx`
+- **Preserved Contracts:** `BannerFullPreview.tsx`, `src/styles/office-taxpay-hero-preview.css`, `SiteLogoPanel.tsx`, upload storage outputs (`2172×724` / `768×520`), Office global shell, SQL/Auth/Bridge/RLS, and all non-CMS modules unchanged.
+- **Local Verification Evidence:**
+  - `vite build` & lint: passed cleanly.
+  - `npm test`: `124/124` files (`803/803` tests) passed; `node --test scripts/ci/office-cms-cutover-gate.test.mjs`: `8/8` tests passed.
+  - Headless Chromium (`playwright-cli` against local `http://localhost:3000/administration/content-management` with mocked Office CMS Auth/Edge Bridge/Storage): verified 3-area side-by-side workspace at `1920×1080`, `1600×900`, and `1440×900`, clean stacking at `1280×800`, `1024×768`, `768×1024`, and `390×844` with zero horizontal overflow, crop modal guides & `Advanced adjustments`, OKLab palette swatches & `Advanced colors`, bilingual Mobile/Carousel/Full preview, and Site Logo tab non-regression (`.playwright-cli/before-1440.png`, `.playwright-cli/before-1920.png`, `.playwright-cli/after-r3-1920.png`, `.playwright-cli/after-r3-crop.png`, `.playwright-cli/after-r5-1440.png`, `.playwright-cli/after-r5-390.png`).
+- **Unverified / Owner Action Required:**
+  - GitHub push, PR / Main merge, and GitHub Pages deployment for `NBR-Officemanagment-UI-V2` (container has no `.git` remote or push credentials).
+  - Live hosted verification at `https://shihab-tech04.github.io/NBR-Officemanagment-UI-V2/administration/content-management` and real password-authenticated `Office CMS -> Bridge -> SQL -> Storage -> Anonymous Feed -> TaxPay` E2E publish round-trip.
+

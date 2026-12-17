@@ -33,8 +33,8 @@ describe('image crop dialog', () => {
     const guide = document.querySelector('[data-crop-guide="desktop"]');
     expect(guide).toBeInTheDocument();
     expect(guide).toHaveAttribute('aria-hidden', 'true');
-    expect(screen.getByText('Text & blend surface')).toBeInTheDocument();
-    expect(screen.getByText('Primary visible artwork')).toBeInTheDocument();
+    expect(screen.getByText('Text area')).toBeInTheDocument();
+    expect(screen.getByText('Artwork area')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
@@ -60,6 +60,7 @@ describe('image crop dialog', () => {
     const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['png'], 'opaque-artwork.png', { type: 'image/png' })}
       title="desktop banner" outputWidth={2172} outputHeight={724} onApply={apply} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Advanced adjustments' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: /save as/i })).toHaveValue('image/jpeg'));
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
@@ -80,10 +81,11 @@ describe('image crop dialog', () => {
     const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['png'], 'transparent-artwork.png', { type: 'image/png' })}
       title="mobile banner" outputWidth={768} outputHeight={520} onApply={apply} onCancel={vi.fn()} />);
+    await user.click(screen.getByRole('button', { name: 'Advanced adjustments' }));
     await waitFor(() => expect(screen.getByRole('combobox', { name: /save as/i })).toHaveValue('image/png'));
     expect(document.querySelector('[data-crop-guide="mobile"]')).toBeInTheDocument();
-    expect(screen.getByText('Upper text blend')).toBeInTheDocument();
-    expect(screen.getByText('Primary mobile artwork')).toBeInTheDocument();
+    expect(screen.getByText('Text area')).toBeInTheDocument();
+    expect(screen.getByText('Artwork area')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Apply crop' }));
     await waitFor(() => expect(apply).toHaveBeenCalledOnce());
     expect((apply.mock.calls[0][0] as File).type).toBe('image/png');
@@ -116,23 +118,36 @@ describe('image crop dialog', () => {
   it('shows a single alert and disables crop controls when an image fails validation', async () => {
     const { validateImageFile } = await import('./imageCrop');
     vi.mocked(validateImageFile).mockRejectedValueOnce(new Error('Unsupported file format.'));
+    const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['bad'], 'bad.gif', { type: 'image/gif' })}
       title="desktop banner" outputWidth={2172} outputHeight={724} onCancel={vi.fn()} onApply={vi.fn()} />);
     const alerts = await screen.findAllByRole('alert');
     expect(alerts).toHaveLength(1);
     expect(alerts[0]).toHaveTextContent('Unsupported file format.');
     expect(screen.getByText('Image preview unavailable.')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Advanced adjustments' }));
     expect(screen.getByRole('combobox', { name: /save as/i })).toBeDisabled();
     expect(screen.getByRole('slider', { name: /horizontal/i })).toBeDisabled();
     expect(screen.getByRole('slider', { name: /vertical/i })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Apply crop' })).toBeDisabled();
   });
 
-  it('displays percentage readouts for horizontal and vertical pan sliders', async () => {
+  it('keeps Zoom primary and reveals Horizontal, Vertical, and Save as under Advanced adjustments', async () => {
+    const user = userEvent.setup();
     render(<ImageCropDialog file={new File(['png'], 'photo.png', { type: 'image/png' })}
       title="desktop banner" outputWidth={2172} outputHeight={724} onCancel={vi.fn()} onApply={vi.fn()} />);
     await waitFor(() => expect(screen.getByRole('button', { name: 'Apply crop' })).toBeEnabled());
+    expect(screen.getByRole('slider', { name: /zoom/i })).toBeVisible();
     expect(screen.getByText('100%')).toBeInTheDocument();
+    expect(screen.queryByRole('slider', { name: /horizontal/i })).not.toBeInTheDocument();
+
+    const toggle = screen.getByRole('button', { name: 'Advanced adjustments' });
+    expect(toggle).toHaveAttribute('aria-expanded', 'false');
+    await user.click(toggle);
+    expect(toggle).toHaveAttribute('aria-expanded', 'true');
+    expect(screen.getByRole('slider', { name: /horizontal/i })).toBeVisible();
+    expect(screen.getByRole('slider', { name: /vertical/i })).toBeVisible();
+    expect(screen.getByRole('combobox', { name: /save as/i })).toBeVisible();
     expect(screen.getAllByText('0%')).toHaveLength(2);
   });
 });
