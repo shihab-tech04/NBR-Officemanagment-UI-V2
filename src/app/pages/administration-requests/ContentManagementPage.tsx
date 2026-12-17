@@ -170,8 +170,8 @@ export function ContentManagementPage() {
   const [previewLanguage, setPreviewLanguage] = useState<'en' | 'bn'>('en');
   const [previewDevice, setPreviewDevice] = useState<BannerPreviewDevice>('desktop');
   const [previewSlideMode, setPreviewSlideMode] = useState<PreviewSlideMode>('selected');
-  const [publishedSlideIndex, setPublishedSlideIndex] = useState(0);
-  const [pendingSlideIndex, setPendingSlideIndex] = useState(0);
+  const [publishedSlideId, setPublishedSlideId] = useState<string | null>(null);
+  const [pendingSlideId, setPendingSlideId] = useState<string | null>(null);
   const [previewShowContext, setPreviewShowContext] = useState(false);
   const [analyzingPalette, setAnalyzingPalette] = useState(false);
 
@@ -590,6 +590,12 @@ export function ContentManagementPage() {
         setDesiredPosition(committedRow.sort_order + 1);
         newDraftIdRef.current = null;
         setNewDraft(null);
+        // Clear pending files that were already uploaded and committed on the server so
+        // slot badges report "Uploaded" honestly and retries do not blindly re-upload them.
+        setDesktopFile(null);
+        setMobileFile(null);
+        setRawDesktopFile(null);
+        setRawMobileFile(null);
       }
       if (!committed && isBannerVersionConflict(error)) {
         await noteVersionConflict(draft.id);
@@ -795,16 +801,17 @@ export function ContentManagementPage() {
     [banners, draft, isNewBanner, editing, isDirty, desiredPosition, previewDevice, desktopPreview, mobilePreview, mobileFile],
   );
 
-  // Preserve selection by stable banner ID across reordering or visibility toggles
+  // Preserve selection by stable banner ID across reordering, device toggles, or copy edits
   useEffect(() => {
     if (!draft) return;
-    const pubIdx = previewModel.publishedSlides.findIndex(s => s.banner.id === draft.id);
-    if (pubIdx >= 0) setPublishedSlideIndex(pubIdx);
-    else setPublishedSlideIndex(curr => Math.max(0, Math.min(curr, Math.max(0, previewModel.publishedSlides.length - 1))));
-    const pendIdx = previewModel.pendingSlides.findIndex(s => s.banner.id === draft.id);
-    if (pendIdx >= 0) setPendingSlideIndex(pendIdx);
-    else setPendingSlideIndex(0);
-  }, [draft?.id, previewModel.publishedSlides, previewModel.pendingSlides]);
+    setPublishedSlideId(draft.id);
+    setPendingSlideId(draft.id);
+  }, [draft?.id]);
+
+  useEffect(() => {
+    if (!editing || !draft) return;
+    setPendingSlideId(draft.id);
+  }, [editing, draft?.id, draft?.published, desiredPosition]);
 
   useEffect(() => {
     if (!editing && previewSlideMode === 'pending') setPreviewSlideMode('selected');
@@ -828,7 +835,8 @@ export function ContentManagementPage() {
           emptyMessage: 'No saved published banners are live on TaxPay right now.',
         };
       }
-      const idx = Math.max(0, Math.min(publishedSlideIndex, list.length - 1));
+      const foundIdx = publishedSlideId ? list.findIndex(s => s.banner.id === publishedSlideId) : -1;
+      const idx = foundIdx >= 0 ? foundIdx : 0;
       const slide = list[idx];
       return {
         mode: 'published' as const,
@@ -839,7 +847,7 @@ export function ContentManagementPage() {
         fixedCopy: previewModel.publishedFixedCopy,
         slides: list,
         activeSlideIndex: idx,
-        onActiveSlideChange: setPublishedSlideIndex,
+        onActiveSlideChange: (nextIdx: number) => setPublishedSlideId(list[nextIdx]?.banner.id ?? null),
       };
     }
     if (effectivePreviewMode === 'pending') {
@@ -850,7 +858,8 @@ export function ContentManagementPage() {
           emptyMessage: 'Pending carousel has 0 published slides because visibility after saving is set to Unpublished. Switch back to Selected preview to inspect this unpublished banner.',
         };
       }
-      const idx = Math.max(0, Math.min(pendingSlideIndex, list.length - 1));
+      const foundIdx = pendingSlideId ? list.findIndex(s => s.banner.id === pendingSlideId) : -1;
+      const idx = foundIdx >= 0 ? foundIdx : 0;
       const slide = list[idx];
       return {
         mode: 'pending' as const,
@@ -861,7 +870,7 @@ export function ContentManagementPage() {
         fixedCopy: previewModel.pendingFixedCopy,
         slides: list,
         activeSlideIndex: idx,
-        onActiveSlideChange: setPendingSlideIndex,
+        onActiveSlideChange: (nextIdx: number) => setPendingSlideId(list[nextIdx]?.banner.id ?? null),
       };
     }
     return {
@@ -875,7 +884,7 @@ export function ContentManagementPage() {
       activeSlideIndex: undefined,
       onActiveSlideChange: undefined,
     };
-  }, [draft, previewModel, effectivePreviewMode, publishedSlideIndex, pendingSlideIndex]);
+  }, [draft, previewModel, effectivePreviewMode, publishedSlideId, pendingSlideId]);
 
   const messageTone = !message ? ''
     : /public verification (incomplete|failed)|changed in TaxPay|no verified TaxPay publishing access|Refresh not completed|Color analysis was unavailable|manual colors were kept/i.test(message) ? ' cms-message--warning'
@@ -1442,7 +1451,7 @@ export function ContentManagementPage() {
                 <span>Visibility after saving</span>
                 <button type="button" role="switch" aria-label="Publish banner" aria-checked={draft.published} className={`cms-switch${draft.published ? ' is-on' : ''}`} disabled={busy || draft.id === 'intro' || (Boolean(savedBanner?.published) && publishedCount <= 1)} onClick={() => setDraft(current => current ? { ...current, published: !current.published } : null)}><span/></button>
                 <strong>{draft.published ? 'Published' : 'Unpublished'}</strong>
-                <small className="cms-actions__save-state">{isDirty ? 'Unsaved draft' : 'Saved state'}</small>
+                {isDirty && <small className="cms-actions__save-state">Unsaved draft</small>}
                 {draft.id === 'intro' ? <small>Main banner stays published.</small> : (Boolean(savedBanner?.published) && publishedCount <= 1) ? <small>At least one published banner is required.</small> : null}
               </div>
             </div>

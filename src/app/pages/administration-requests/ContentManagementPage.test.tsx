@@ -1443,6 +1443,80 @@ describe('verified TaxPay banner CMS', () => {
     await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
     await waitFor(() => expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Public image verified'));
   });
+
+  it('preserves active carousel slide by stable banner ID across viewport switches and synchronizes inline and full preview (CMS-39)', async () => {
+    const publishedRows: Record<string, unknown>[] = [
+      row(),
+      {
+        ...row(),
+        id: 'tax-return',
+        service_code: 'TAX_WITH_RETURN',
+        sort_order: 1,
+        published: true,
+        heading_en: 'File return quickly',
+        version: 5,
+      },
+    ];
+    const query: Record<string, unknown> = {};
+    query.order = vi.fn(() => query);
+    query.eq = vi.fn(() => query);
+    query.then = (onFulfilled: (v: unknown) => unknown) => Promise.resolve({ data: publishedRows, error: null }).then(onFulfilled);
+    const client = {
+      auth: {
+        getSession: vi.fn(async () => ({ data: { session: { user: { id: 'verified-user' } } }, error: null })),
+        onAuthStateChange: vi.fn(() => ({ data: { subscription: { unsubscribe: vi.fn() } } })),
+      },
+      from: vi.fn(() => ({ select: vi.fn(() => query) })),
+      storage: { from: vi.fn(() => ({ getPublicUrl: (path: string) => ({ data: { publicUrl: 'https://storage.test/' + path } }) })) },
+    };
+    deps.createClient.mockReturnValue(client);
+    deps.officeClient.mockReturnValue(client);
+    deps.verified.mockResolvedValue(true);
+    deps.bridge.mockImplementation(async (action: string) => (
+      action === 'list-banners' ? { banners: publishedRows.map(b => ({ ...b })) } : {}
+    ));
+
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    render(<ContentManagementPage />);
+
+    await screen.findByRole('button', { name: 'Edit banner' });
+    await user.click(screen.getByRole('button', { name: /Published carousel \(2\)/ }));
+    await user.click(screen.getByRole('button', { name: 'Next banner slide' }));
+    expect(document.querySelector('.cms-integrated-preview .cms-theme-preview')).toHaveAttribute('data-payment-service', 'TAX_WITH_RETURN');
+
+    // Switching device viewport must keep slide #2 active instead of snapping back to slide #1
+    await user.click(screen.getByRole('button', { name: 'Tablet' }));
+    expect(document.querySelector('.cms-integrated-preview .cms-theme-preview')).toHaveAttribute('data-payment-service', 'TAX_WITH_RETURN');
+
+    // Full banner preview modal opens on the exact same slide and carousel mode
+    await user.click(screen.getByRole('button', { name: 'Full banner preview' }));
+    const dialog = await screen.findByRole('dialog', { name: /Full banner preview — Current published carousel/ });
+    expect(dialog.querySelector('.cms-theme-preview')).toHaveAttribute('data-payment-service', 'TAX_WITH_RETURN');
+    await user.click(screen.getByRole('button', { name: 'Return to editor' }));
+  });
+
+  it('clears already-committed upload files and shows honest Uploaded status when public image verification fails (CMS-40)', async () => {
+    const { client, publicClient } = makeClient(true);
+    deps.createClient.mockReturnValueOnce(client).mockReturnValueOnce(publicClient);
+    vi.mocked(verifyPublicImage).mockRejectedValueOnce(new Error('Public storage edge timed out'));
+    const { ContentManagementPage } = await import('./ContentManagementPage');
+    const user = userEvent.setup();
+    const { container } = render(<ContentManagementPage />);
+
+    await user.click(await screen.findByRole('button', { name: 'Edit banner' }));
+    const input = container.querySelector('.cms-upload--desktop input[type="file"]') as HTMLInputElement;
+    await user.upload(input, new File([new Uint8Array(128)], 'committed-but-unverified.png', { type: 'image/png' }));
+    await user.click(screen.getByRole('button', { name: 'Apply crop' }));
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Local crop ready');
+
+    await user.click(screen.getByRole('button', { name: 'Publish to TaxPay' }));
+    const warning = await screen.findByText(/Saved in SQL, public verification incomplete: Public storage edge timed out/);
+    expect(warning).toHaveClass('cms-message--warning');
+    expect(container.querySelector('.cms-upload--desktop')).toHaveTextContent('Uploaded');
+    expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Local crop ready');
+    expect(container.querySelector('.cms-upload--desktop')).not.toHaveTextContent('Public image verified');
+  });
 });
 
 

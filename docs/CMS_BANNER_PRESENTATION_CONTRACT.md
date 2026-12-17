@@ -53,3 +53,40 @@ All previews render at fixed reference widths with content-driven vertical expan
   - GitHub push, PR / Main merge, and GitHub Pages deployment for `NBR-Officemanagment-UI-V2` (container has no `.git` remote or push credentials).
   - Live hosted verification at `https://shihab-tech04.github.io/NBR-Officemanagment-UI-V2/administration/content-management` and real password-authenticated `Office CMS -> Bridge -> SQL -> Storage -> Anonymous Feed -> TaxPay` E2E publish round-trip.
 
+## 6. Banner CMS Closure (REV02 FINAL) — Checkpoint
+
+- **Date:** 2026-12-17
+- **Source Version:** ZIP03 (`fdb7314ae71619e3b946744d9126082a740c46a51bd3f723169be165ff64ca34`) reconciled over `NBR-Officemanagment-UI-V2` `main` (`e43588cbcda7e0bfe9264cce7e045a83266c7e82`, PR #333 `97fb658f2fa7b426206b9d1a7683626bd529da4c`)
+- **Taxpayer Preview Contract:** Preserved verified live contract `rev03-compact-citizen-2026-12-16` (`nbr-taxpay@a9b7e70c4e55bde1cd234008c4d86af2a03c4fa3`). Newer `nbr-taxpay` `main` (`0c8fd81146bacd2e0a19f3aa16abeb454f100fdd`) remains uncertified due to its failing 1024px payment-action alignment assertion; no Taxpayer source was modified.
+- **Changed Files (Scoped to Banner CMS, Tests & Contract Docs):**
+  - `src/app/pages/administration-requests/bannerPreviewState.ts` (pure non-mutating `deriveBannerPreviewModel` and `resolveArtworkSlotStatus` for UX06–UX09)
+  - `src/app/pages/administration-requests/ContentManagementPage.tsx` (UX01 Settings placement for Banner category & Display order; UX03 sticky action bar clearance and clean dirty state; UX04 mobile compact selected-banner switcher; UX05 collapsed `Service-specific stored text` with automatic validation reveal/focus; UX06 honest `Saved image` / `Local crop ready` / `Uploading…` / `Uploaded` / `Public image verified` / `Image unavailable` / `Upload failed` / `Using desktop artwork` badges + post-commit file cleanup so committed-but-unverified uploads display `Uploaded` without blindly re-uploading; UX07–UX09 synchronized `Selected`, `Published carousel (N)` excluding unpublished rows, and `Pending carousel (N)` reflecting visibility/reorder with stable banner-ID slide preservation across device toggles; UX11 explicit `variant="banner"` crop invocation)
+  - `src/app/pages/administration-requests/ImageCropDialog.tsx` (UX11 explicit `variant?: 'banner' | 'logo'` isolation preserving Site Logo crop layout and controls untouched)
+  - `src/styles/content-management.css` (UX01–UX04 single-row segmented preview controls, improved ~20:36:44 desktop preview proportion at `1440px+`, readable stacked preview at `1280px`/`1024px`, 2-line mobile selector clamping, `scroll-margin-bottom: 140px` sticky-bar clearance)
+  - `src/app/pages/administration-requests/ContentManagementPage.test.tsx`, `src/app/pages/administration-requests/bannerPreviewState.test.ts`, `src/app/pages/administration-requests/ImageCropDialog.test.tsx`
+  - `docs/CMS_BANNER_PRESENTATION_CONTRACT.md`
+  - Removed temporary AI Studio prompt attachment from `public/assets/aistudio/` (Section 29).
+- **Accepted CMS Requirement IDs (Local Source, Automated Tests & Local Mocked Chromium):**
+  - **REV01 preserved:** `CMS-01` through `CMS-35` (unit/component/cutover tests + local mocked Chromium verification).
+  - **REV02 added:** `CMS-36` (published carousel excludes unpublished), `CMS-37` (pending carousel reflects visibility toggles), `CMS-38` (pending carousel reflects existing/new banner reordering without mutating canonical list), `CMS-39` (inline & full preview share `deriveBannerPreviewModel` and stable banner-ID slide tracking across device switches), `CMS-40` (saved SQL path displays `Saved image`, post-commit unverified upload displays `Uploaded`, `Public image verified` only after `verifyPublicImage`), `CMS-41` (sticky action bar clears focused controls and `Remove banner`), `CMS-42` (mobile catalog collapses behind `Switch banner` bar while keeping selected banner visible and auto-collapsing on pick), `CMS-43` (collapsed service text and collapsed advanced colors auto-expand and focus first invalid input), `CMS-44` (Site Logo tab & `1469×496` crop dialog remain unaffected).
+- **Remaining / UNVERIFIED IDs (Require Authorized Owner GitHub & Hosted Credentials):**
+  - `CMS-45` — **UNVERIFIED** (exact live GitHub Pages deployed SHA and authenticated live hosted write/read-back certification cannot execute inside the container).
+- **Local Verification & CI Evidence (Mocked Local Browser — Not Hosted Production):**
+  - CMS & Auth/Bridge/Crop/Logo Vitest suite (`13` files, `172/172` tests passed, including `41/41` `ContentManagementPage.test.tsx`, `16/16` `SiteLogoPanel.test.tsx`, `7/7` `ImageCropDialog.test.tsx`, `3/3` `bannerPreviewState.test.ts`).
+  - Cutover gate: `node --test scripts/ci/office-cms-cutover-gate.test.mjs` (`8/8` passed).
+  - Production build & lint (`npm run build` / `npm run lint`): passed cleanly.
+  - Local mocked Chromium screenshots (`playwright-cli` against `http://localhost:3000/administration/content-management` — zero horizontal overflow across all 9 viewports `1920`, `1600`, `1440`, `1280`, `1024`, `768`, `430`, `390`, `375px`): `.playwright-cli/before_desktop_1440.png`, `.playwright-cli/before_edit_1440.png`, `.playwright-cli/before_mobile_390.png`, `.playwright-cli/after_desktop_1440.png`, `.playwright-cli/after_edit_1440.png`, `.playwright-cli/after_full_preview_1440.png`, `.playwright-cli/after_mobile_390.png`, `.playwright-cli/after_site_logo_1440.png`.
+- **GitHub / Backup / Deployment / Hosted Publishing Status (Honest Reporting):**
+  - **Independent Pre-Release Backup & Restore (`main` `e43588cb`):** **UNVERIFIED / OWNER ACTION REQUIRED** — no `.git` repository or external backup credentials exist in this container.
+  - **Main Commit & Safe Merge:** **UNVERIFIED / OWNER ACTION REQUIRED** — container has no `.git` remote; reconcile changed CMS files onto latest `main` while preserving GitHub's `package-lock.json`.
+  - **Production Deployment & Deployed Source Identity (`https://shihab-tech04.github.io/NBR-Officemanagment-UI-V2/administration/content-management`):** **UNVERIFIED / OWNER ACTION REQUIRED** — runs automatically via GitHub Actions (`deploy-pages.yml`) after authorized merge to `main`.
+  - **Hosted Publishing Acceptance (`Office CMS -> Bridge -> SQL -> Storage -> Anonymous Feed -> TaxPay`):** **UNVERIFIED** — `scripts/verify-live-cms.mjs` is read-only and no authorized live write credentials exist in this container.
+- **WHAT IS DONE:**
+  - All UX01–UX12 defects resolved cleanly within strict Banner CMS scope; `CMS-01`–`CMS-44` verified via automated tests and real-browser mocked Chromium captures across all 9 viewports; temporary AI Studio prompt asset removed from `public/`; Site Logo and all unrelated Office/SQL/Taxpayer components preserved untouched.
+- **RESUME FROM HERE:**
+  1. Back up exact current `main` (`e43588cb` or latest head) outside GitHub, verify SHA-256 checksum, and confirm clean archive restoration.
+  2. Sync only the scoped Banner CMS, test, and doc files to a branch off latest GitHub `main` (preserving `package-lock.json` and excluding `.playwright-cli/`).
+  3. Run GitHub Actions (`banner-cms-integration.yml`, `banner-published-color-audit.yml`, and full CI), merge safely into `main`, and verify deployed GitHub Pages SHA + assets.
+  4. Execute an isolated, reversible authorized live write/read-back test against a designated synthetic test banner to certify `CMS-45`, then save this checkpoint to the Sohojkor Library (direct Library write is unavailable from this container).
+
+
